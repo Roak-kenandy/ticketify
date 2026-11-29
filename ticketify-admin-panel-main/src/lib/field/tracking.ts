@@ -81,14 +81,6 @@ export function useTrackingSetup(pollMs = 30000) {
   return { setup, error, loading, reload: load, reset };
 }
 
-/** Shown while posts are still arriving, including after Service status was switched off. */
-export function stillSharingMessage(setup: TrackingSetup | null): string {
-  const charging = setup?.is_charging
-    ? " This phone is charging, so Android often keeps mPro Location Tracker running."
-    : "";
-  return `Your location is on because mPro Location Tracker is still sending it. Switch Continuous tracking off in that app and wait until its notification is gone. If the phone is switched off without that, this screen can keep saying your location is on for up to 15 minutes after the last send.${charging}`;
-}
-
 export function isTrackingStale(setup: TrackingSetup | null): boolean {
   if (setup?.sharing === false) {
     return true;

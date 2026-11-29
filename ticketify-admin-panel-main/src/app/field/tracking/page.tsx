@@ -10,7 +10,7 @@ import { cn } from "@/lib/field/cn";
 import { showError, showSuccess } from "@/lib/field/notify";
 import { useSession } from "@/lib/field/session";
 import { presenceFromUser } from "@/lib/field/ticket-meta";
-import { isTrackingStale, stillSharingMessage, useTrackingSetup } from "@/lib/field/tracking";
+import { isTrackingStale, useTrackingSetup } from "@/lib/field/tracking";
 
 export default function TrackingPage() {
   const { user } = useSession();
@@ -107,9 +107,6 @@ export default function TrackingPage() {
                   <p className="mt-2 text-[13px] font-medium leading-5 text-ink">
                     Dispatch was told when tracking was switched off. The next location post turns it back on.
                   </p>
-                ) : null}
-                {onShift && !stale ? (
-                  <p className="mt-2 text-[13px] font-medium leading-5 text-ink">{stillSharingMessage(setup)}</p>
                 ) : null}
               </div>
               <button

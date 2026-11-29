@@ -64,7 +64,7 @@ export default function AccountPage() {
       ? "Location sharing is off. Dispatch was told."
       : isTrackingStale(setup)
         ? "Not receiving your location. Tap to check the tracker setup."
-        : "Still on. A tracker is still sending your location.";
+        : "Location is being shared.";
 
   return (
     <>
