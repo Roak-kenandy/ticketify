@@ -23,9 +23,10 @@ import { BrandMark } from "@/components/shell/brand";
 import { Overlay } from "@/components/field/ui/overlay";
 import { AdminAuth } from "@/lib/admin-auth";
 import { SUPPORT_PHONE } from "@/lib/field/app";
+import { initials } from "@/lib/field/ticket-meta";
 import { cn } from "@/lib/field/cn";
 import { useSession } from "@/lib/field/session";
-import { initials } from "@/lib/field/ticket-meta";
+import { CompanySwitch } from "@/components/field/company-switch";
 
 const NAV_ITEMS: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: "/field", label: "Dashboard", icon: LayoutGrid },
@@ -108,6 +109,9 @@ function DrawerContent({
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-semibold text-ink">{user?.name ?? "Technician"}</span>
             <span className="block truncate text-xs text-gray2">{user?.email ?? ""}</span>
+            <span className="mt-2 block">
+              <CompanySwitch />
+            </span>
           </span>
         </Link>
         {consoleHref ? (

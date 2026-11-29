@@ -64,30 +64,25 @@ export class AuthService {
     }
     const overrides = normalizeOverrides(role, dto.permissions);
 
-    const source = dto.source ?? UserSource.MEDIANET;
-    let crmUserId: string;
-    let ooredooUserId: string | null = null;
+    const crmId = dto.crm_user_id?.trim() || '';
+    const fmsId = dto.ooredoo_user_id?.trim() || '';
+    if (!crmId && !fmsId) {
+      throw new BadRequestException('A CRM user id or an Ooredoo user id is required');
+    }
 
-    if (source === UserSource.OOREDOO) {
-      const fmsId = dto.ooredoo_user_id?.trim();
-      if (!fmsId) {
-        throw new BadRequestException('Ooredoo user id is required');
-      }
-      ooredooUserId = fmsId;
-      crmUserId = `ooredoo-${fmsId}`;
-    } else {
-      const crmId = dto.crm_user_id?.trim();
-      if (!crmId) {
-        throw new BadRequestException('CRM user id is required');
-      }
-      crmUserId = crmId;
+    let source = dto.source ?? (crmId ? UserSource.MEDIANET : UserSource.OOREDOO);
+    if (source === UserSource.OOREDOO && !fmsId) source = UserSource.MEDIANET;
+    if (source === UserSource.MEDIANET && !crmId) source = UserSource.OOREDOO;
+
+    const crmUserId = crmId || `ooredoo-${fmsId}`;
+    if (crmId) {
       const skipCrmValidation =
         this.config.get('SKIP_CRM_VALIDATION') === 'true' &&
         this.config.get('NODE_ENV') !== 'production';
       if (!skipCrmValidation) {
         const crmUser = await this.crmApi.request(
           'GET',
-          `/users/${encodeURIComponent(crmUserId)}`,
+          `/users/${encodeURIComponent(crmId)}`,
         );
         if (!crmUser.ok) {
           throw new NotFoundException('CRM user not found');
@@ -100,7 +95,7 @@ export class AuthService {
         data: {
           source,
           crm_user_id: crmUserId,
-          ooredoo_user_id: ooredooUserId,
+          ooredoo_user_id: fmsId || null,
           email: dto.email.trim().toLowerCase(),
           name: dto.name.trim(),
           phone: dto.phone.trim(),

@@ -671,6 +671,16 @@ export class TicketsController {
     return this.ticketHelpers.remove(ticket_id, userId, req.user);
   }
 
+  /** Read-only technician comments for the Medianet and Ooredoo dashboards. */
+  @Access(STATUS_BOARD)
+  @Get(':id/comments')
+  async comments(@Param('id') ticketId: string) {
+    if (isFmsTicketId(ticketId)) {
+      return this.ooredooTickets.listComments(ticketId);
+    }
+    return this.ticketsService.listComments(ticketId);
+  }
+
   @Access(FIELD)
   @UseGuards(TicketAccessGuard)
   @Get(':id')

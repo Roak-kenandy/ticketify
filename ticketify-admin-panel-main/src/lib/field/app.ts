@@ -5,6 +5,15 @@ export const SUPPORT_PHONE = process.env.NEXT_PUBLIC_SUPPORT_PHONE || "+96094513
 /** Medianet → CRM, Ooredoo → FMS. Use for any tech-facing copy. */
 export type TicketSystem = "CRM" | "FMS";
 
+export function canWorkBothCompanies(user?: {
+  crm_user_id?: string | null;
+  ooredoo_user_id?: string | null;
+} | null): boolean {
+  const crm = String(user?.crm_user_id ?? "").trim();
+  const fms = String(user?.ooredoo_user_id ?? "").trim();
+  return Boolean(crm && !crm.startsWith("ooredoo-") && fms);
+}
+
 export function isOoredooSource(
   ...sources: Array<string | null | undefined>
 ): boolean {

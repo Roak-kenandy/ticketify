@@ -14,6 +14,7 @@ import { CreateLocationTrackDto } from './dto/create-location-track';
 import { UserService } from './user.service';
 import { UpdatePresenceDto } from 'src/config/dto/update-presence.dto';
 import { UpdatePreferencesDto } from './dto/update-preferences.dto';
+import { WorkingCompanyDto } from './dto/working-company.dto';
 import { Access, UserAccess } from 'src/auth/access/access';
 import { FIELD, OPS_VIEW, TEAM_STATS, USERS_VIEW } from 'src/auth/access/requirements';
 
@@ -62,6 +63,16 @@ export class UserController {
     @Body() body: UpdatePreferencesDto,
   ) {
     return this.userService.updatePreferences(req.user.id, body);
+  }
+
+  /** Field technician chooses Medianet or Ooredoo tickets. Remembered on the account. */
+  @Access(FIELD)
+  @Patch('me/company')
+  setWorkingCompany(
+    @Req() req: { user: { id: string; access?: { field_technician?: boolean } } },
+    @Body() body: WorkingCompanyDto,
+  ) {
+    return this.userService.setWorkingCompany(req.user, body.source);
   }
 
   @Access(USERS_VIEW)

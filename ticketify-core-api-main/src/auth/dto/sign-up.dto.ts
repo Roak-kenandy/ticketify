@@ -10,7 +10,6 @@ import {
   Matches,
   MaxLength,
   MinLength,
-  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { UserSource } from '@prisma/client';
@@ -22,19 +21,15 @@ export class SignUpDto {
   @IsEnum(UserSource)
   source?: UserSource;
 
-  @ValidateIf(
-    (dto: SignUpDto) =>
-      (dto.source ?? UserSource.MEDIANET) === UserSource.MEDIANET,
-  )
+  /** Real CRM user id. Optional when the account is Ooredoo only. */
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @Matches(/^[A-Za-z0-9-]{8,64}$/, { message: 'Invalid CRM user id' })
   crm_user_id?: string;
 
   /** Numeric FMS user id from the Assign to User dropdown (e.g. 212). */
-  @ValidateIf((dto: SignUpDto) => dto.source === UserSource.OOREDOO)
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @Matches(/^[0-9]{1,12}$/, { message: 'Invalid Ooredoo user id' })
   ooredoo_user_id?: string;
 

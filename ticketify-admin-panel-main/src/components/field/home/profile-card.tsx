@@ -2,6 +2,7 @@
 
 import { Menu } from "lucide-react";
 import React from "react";
+import { CompanySwitch } from "@/components/field/company-switch";
 import { useDrawer } from "@/components/field/shell/app-shell";
 import FormModal from "@/components/field/ui/form-modal";
 import { apiPatch } from "@/lib/field/api";
@@ -110,6 +111,9 @@ export default function ProfileCard() {
               {greeting()}, {firstName(user?.name)}
             </p>
             <p className="mt-0.5 truncate text-xs text-white/75">{todayLabel()}</p>
+            <div className="mt-2">
+              <CompanySwitch tone="on-primary" />
+            </div>
           </div>
         </div>
         <div

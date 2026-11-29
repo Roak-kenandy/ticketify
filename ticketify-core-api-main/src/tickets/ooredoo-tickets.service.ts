@@ -198,6 +198,20 @@ export class OoredooTicketsService {
     return this.getDetail(ticketId, actor);
   }
 
+  /** Technician comments on an FMS ticket, for the dashboard comments popup. */
+  async listComments(ticketId: string) {
+    this.assertFmsId(ticketId);
+    const detail = await this.fms.getTicket(ticketId);
+    return {
+      comments: (detail.comments ?? []).map((item, index) => ({
+        id: `fms-${index}`,
+        text: item.comment?.trim() ?? '',
+        at: item.at || null,
+        author: item.user || null,
+      })),
+    };
+  }
+
   async addNote(ticketId: string, note: string, actor: OoredooActor) {
     this.assertFmsId(ticketId);
     await this.fms.addComment(ticketId, note);

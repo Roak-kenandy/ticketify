@@ -113,6 +113,8 @@ export interface UpdateUserData {
   name?: string;
   email?: string;
   phone?: string;
+  crm_user_id?: string;
+  ooredoo_user_id?: string;
   role_id?: string;
   /** Replaces the user's overrides as a set. */
   permissions?: PermissionEntry[];

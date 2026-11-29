@@ -165,7 +165,7 @@ export function TicketsProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refresh = React.useCallback(
-    async (options?: { force?: boolean }) => {
+    async (options?: { force?: boolean; replace?: boolean }) => {
       if (!token) {
         return;
       }
@@ -203,6 +203,7 @@ export function TicketsProvider({ children }: { children: React.ReactNode }) {
             return mergeFromServer(t, existing.get(String(t.id)));
           });
           existing.forEach((local, id) => {
+            if (options?.replace) return;
             if (
               !seen.has(id) &&
               (pendingById.current.has(id) ||
@@ -349,7 +350,11 @@ export function TicketsProvider({ children }: { children: React.ReactNode }) {
       pendingById.current.clear();
       return;
     }
-    refreshRef.current({ force: true }).catch(() => {});
+    setTickets([]);
+    ticketsRef.current = [];
+    knownNewIds.current = null;
+    pendingById.current.clear();
+    refreshRef.current({ force: true, replace: true }).catch(() => {});
     // Keeps polling in a background tab too (browsers throttle it to about once a
     // minute) so new assignments can still raise a desktop notification.
     const pollMs = isOoredoo ? OOREDOO_POLL_MS : POLL_MS;

@@ -30,6 +30,7 @@ import {
 import { randomBytes } from 'crypto';
 import { UserAccess } from 'src/auth/access/access';
 import { normalizeOverrides } from 'src/auth/access/permissions';
+import { canWorkBothCompanies, realCrmId } from './working-company';
 import { evaluateFix, normalizeAccuracy, PendingMove } from './location-filter';
 
 /** The signed-in admin acting on another account. */
@@ -188,6 +189,12 @@ export class UserService {
           name: dto.name?.trim(),
           ...(email ? { email } : {}),
           ...(dto.phone !== undefined ? { phone: dto.phone.trim() || null } : {}),
+          ...(dto.crm_user_id !== undefined && dto.crm_user_id.trim()
+            ? { crm_user_id: dto.crm_user_id.trim() }
+            : {}),
+          ...(dto.ooredoo_user_id !== undefined
+            ? { ooredoo_user_id: dto.ooredoo_user_id.trim() || null }
+            : {}),
           role_id: roleId,
         },
       });
@@ -206,12 +213,49 @@ export class UserService {
         'code' in error &&
         (error as { code?: string }).code === 'P2002'
       ) {
-        throw new ConflictException('That email is already used.');
+        const target = String((error as { meta?: { target?: unknown } }).meta?.target ?? '');
+        const message = target.includes('ooredoo')
+          ? 'That Ooredoo user id is already on another account.'
+          : target.includes('crm')
+            ? 'That CRM user id is already on another account.'
+            : 'That email is already used.';
+        throw new ConflictException(message);
       }
       throw error;
     }
     await this.activity.createUserLog('Admin updated the account', user);
     return this.getUserById(id);
+  }
+
+  /**
+   * Field technician switches the company whose tickets they are working.
+   * Stock and tracking stay on this same account.
+   */
+  async setWorkingCompany(
+    actor: { id: string; access?: { field_technician?: boolean } },
+    source: 'MEDIANET' | 'OOREDOO',
+  ) {
+    if (!actor.access?.field_technician) {
+      throw new ForbiddenException('Only field technicians switch company.');
+    }
+    const user = await this.prisma.user.findUnique({
+      where: { id: actor.id },
+      select: { id: true, crm_user_id: true, ooredoo_user_id: true, source: true },
+    });
+    if (!user) throw new NotFoundException('User not found');
+    if (!canWorkBothCompanies(user)) {
+      throw new BadRequestException('This account works one company.');
+    }
+    if (source === 'OOREDOO' && !user.ooredoo_user_id) {
+      throw new BadRequestException('This account has no Ooredoo user id.');
+    }
+    if (source === 'MEDIANET' && !realCrmId(user.crm_user_id)) {
+      throw new BadRequestException('This account has no CRM user id.');
+    }
+    if (user.source !== source) {
+      await this.prisma.user.update({ where: { id: user.id }, data: { source } });
+    }
+    return { source, crm_user_id: user.crm_user_id, ooredoo_user_id: user.ooredoo_user_id };
   }
 
   /** Only full-access admins may manage full-access accounts or hand out full access. */

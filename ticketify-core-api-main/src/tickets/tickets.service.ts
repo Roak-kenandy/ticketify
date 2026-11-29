@@ -1650,6 +1650,25 @@ Medianet Support Team
     }
   }
 
+  /** Notes the technician left on a CRM ticket, for the dashboard comments popup. */
+  async listComments(crmId: string) {
+    const notes = await this.FetchServiceRequestNotes(crmId);
+    const content = Array.isArray(notes?.content) ? notes.content : null;
+    if (!content) {
+      throw new BadRequestException("Couldn't load the technician comments");
+    }
+    return {
+      comments: content.map((item: any, index: number) => ({
+        id: String(item?.id ?? index),
+        text: String(item?.note ?? '').trim(),
+        at: item?.creation_date
+          ? new Date(Number(item.creation_date) * 1000).toISOString()
+          : null,
+        author: item?.created_by?.name ?? null,
+      })),
+    };
+  }
+
   async FetchServiceRequestNotes(crm_id: string) {
     let crm_service_request_notes = await fetch(
       this.config.get('CRM_BACKOFFICE_API_URL') +

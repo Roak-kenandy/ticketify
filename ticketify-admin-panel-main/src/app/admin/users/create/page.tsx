@@ -67,13 +67,16 @@ function validate(data: CreateUserData): Errors {
     } else if (!/^[0-9]{1,12}$/.test(id)) {
       errors.ooredoo_user_id = "Ooredoo ids are numbers only, e.g. 212.";
     }
-  } else {
-    const id = data.crm_user_id?.trim() ?? "";
-    if (!id) {
-      errors.crm_user_id = "Choose the CRM user from the list.";
-    } else if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) {
-      errors.crm_user_id = "CRM IDs contain only letters, numbers and dashes.";
-    }
+  } else if (!data.crm_user_id?.trim()) {
+    errors.crm_user_id = "Choose the CRM user from the list.";
+  }
+  const crmId = data.crm_user_id?.trim() ?? "";
+  if (crmId && !/^[A-Za-z0-9-]{8,64}$/.test(crmId)) {
+    errors.crm_user_id = "CRM IDs contain only letters, numbers and dashes.";
+  }
+  const fmsId = data.ooredoo_user_id?.trim() ?? "";
+  if (data.source !== "OOREDOO" && fmsId && !/^[0-9]{1,12}$/.test(fmsId)) {
+    errors.ooredoo_user_id = "Ooredoo ids are numbers only, e.g. 212.";
   }
   if (!data.role_id) errors.role_id = "Choose a role.";
   if (!data.password) {
@@ -115,28 +118,21 @@ export default function CreateUserPage() {
   }, []);
 
   React.useEffect(() => {
-    if (form.source !== "MEDIANET") return;
     let cancelled = false;
-    setDirectoryError("");
     AdminAPI.getCrmTeams()
       .then((data) => {
         if (!cancelled) setCrmTeams(Array.isArray(data?.items) ? data.items : []);
       })
-      .catch((err: any) => {
-        if (!cancelled) {
-          setCrmTeams([]);
-          setDirectoryError(
-            err?.response?.data?.message || "Couldn't load CRM teams.",
-          );
-        }
+      .catch(() => {
+        if (!cancelled) setCrmTeams([]);
       });
     return () => {
       cancelled = true;
     };
-  }, [form.source]);
+  }, []);
 
   React.useEffect(() => {
-    if (form.source !== "MEDIANET" || !crmTeamId) {
+    if (!crmTeamId) {
       setCrmUsers([]);
       return;
     }
@@ -161,13 +157,11 @@ export default function CreateUserPage() {
     return () => {
       cancelled = true;
     };
-  }, [form.source, crmTeamId]);
+  }, [crmTeamId]);
 
   React.useEffect(() => {
-    if (form.source !== "OOREDOO") return;
     let cancelled = false;
     setFmsUsersLoading(true);
-    setDirectoryError("");
     AdminAPI.getFmsUsers()
       .then((data) => {
         if (!cancelled) setFmsUsers(Array.isArray(data?.items) ? data.items : []);
@@ -186,20 +180,14 @@ export default function CreateUserPage() {
     return () => {
       cancelled = true;
     };
-  }, [form.source]);
+  }, []);
 
   function update(field: keyof Errors, value: string) {
     setForm((prev) => {
       if (field === "source") {
-        setCrmTeamId("");
-        setCrmUsers([]);
-        setFmsUsers([]);
-        setDirectoryError("");
         return {
           ...prev,
           source: value as UserSource,
-          crm_user_id: "",
-          ooredoo_user_id: "",
         };
       }
       return { ...prev, [field]: value };
@@ -262,9 +250,8 @@ export default function CreateUserPage() {
         phone: form.phone.trim(),
         password: form.password,
         role_id: form.role_id,
-        ...(form.source === "OOREDOO"
-          ? { ooredoo_user_id: form.ooredoo_user_id?.trim() }
-          : { crm_user_id: form.crm_user_id?.trim() }),
+        ...(form.crm_user_id?.trim() ? { crm_user_id: form.crm_user_id.trim() } : {}),
+        ...(form.ooredoo_user_id?.trim() ? { ooredoo_user_id: form.ooredoo_user_id.trim() } : {}),
         permissions: toOverrides(levels, toLevelMap(selectedRole?.permissions)),
       });
       if (!result?.user) {
@@ -341,7 +328,7 @@ export default function CreateUserPage() {
                 id="source"
                 label="Ticket platform"
                 error={errors.source}
-                hint="Medianet techs get CRM tickets; Ooredoo techs get FMS tickets."
+                hint="The company their tickets open on. Fill both people below if they work Medianet and Ooredoo."
               >
                 <Select
                   value={form.source}
@@ -356,48 +343,11 @@ export default function CreateUserPage() {
                   </SelectContent>
                 </Select>
               </Field>
-              {form.source === "OOREDOO" ? (
-                <Field
-                  id="ooredoo_user_id"
-                  label="FMS user"
-                  error={errors.ooredoo_user_id || directoryError || undefined}
-                  hint={
-                    fmsUsersLoading
-                      ? "Loading Assign-to-User list from FMS…"
-                      : "Same list as FMS → Assign to User."
-                  }
-                >
-                  <Select
-                    value={form.ooredoo_user_id || undefined}
-                    onValueChange={selectFmsUser}
-                    disabled={fmsUsersLoading || fmsUsers.length === 0}
-                  >
-                    <SelectTrigger
-                      id="ooredoo_user_id"
-                      aria-invalid={Boolean(errors.ooredoo_user_id)}
-                    >
-                      <SelectValue
-                        placeholder={
-                          fmsUsersLoading ? "Loading…" : "Choose FMS user"
-                        }
-                      />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {fmsUsers.map((user) => (
-                        <SelectItem key={user.id} value={user.id}>
-                          {`${user.label} (${user.id})`}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-              ) : (
-                <>
-                  <Field
-                    id="crm_team_id"
-                    label="CRM team"
-                    hint="Pick the team, then the person."
-                  >
+              <Field
+                id="crm_team_id"
+                label="CRM team"
+                hint="Pick the team, then the person. Leave empty for an Ooredoo-only account."
+              >
                     <Select
                       value={crmTeamId || undefined}
                       onValueChange={(value) => {
@@ -456,8 +406,33 @@ export default function CreateUserPage() {
                       </SelectContent>
                     </Select>
                   </Field>
-                </>
-              )}
+              <Field
+                id="ooredoo_user_id"
+                label="FMS user"
+                error={errors.ooredoo_user_id || undefined}
+                hint={
+                  fmsUsersLoading
+                    ? "Loading Assign-to-User list from FMS…"
+                    : "Optional. Add this when the same person also works Ooredoo tickets."
+                }
+              >
+                <Select
+                  value={form.ooredoo_user_id || undefined}
+                  onValueChange={selectFmsUser}
+                  disabled={fmsUsersLoading || fmsUsers.length === 0}
+                >
+                  <SelectTrigger id="ooredoo_user_id" aria-invalid={Boolean(errors.ooredoo_user_id)}>
+                    <SelectValue placeholder={fmsUsersLoading ? "Loading…" : "Choose FMS user"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {fmsUsers.map((user) => (
+                      <SelectItem key={user.id} value={user.id}>
+                        {`${user.label} (${user.id})`}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
             </CardContent>
           </Card>
 

@@ -98,18 +98,64 @@ function ProfileFields({ user, onSaved }: { user: UserProfile; onSaved: () => Pr
   const [name, setName] = React.useState(user.name ?? "");
   const [email, setEmail] = React.useState(user.email);
   const [phone, setPhone] = React.useState(user.phone ?? "");
+  const [crmId, setCrmId] = React.useState(user.crm_user_id?.startsWith("ooredoo-") ? "" : user.crm_user_id ?? "");
+  const [fmsId, setFmsId] = React.useState(user.ooredoo_user_id ?? "");
+  const [teams, setTeams] = React.useState<{ id: string; label: string }[]>([]);
+  const [teamId, setTeamId] = React.useState("");
+  const [crmUsers, setCrmUsers] = React.useState<{ id: string; label: string }[]>([]);
+  const [fmsUsers, setFmsUsers] = React.useState<{ id: string; label: string }[]>([]);
+  const [crmLoading, setCrmLoading] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
 
   React.useEffect(() => {
     setName(user.name ?? "");
     setEmail(user.email);
     setPhone(user.phone ?? "");
+    setCrmId(user.crm_user_id?.startsWith("ooredoo-") ? "" : user.crm_user_id ?? "");
+    setFmsId(user.ooredoo_user_id ?? "");
   }, [user]);
 
+  React.useEffect(() => {
+    AdminAPI.getCrmTeams()
+      .then((data) => setTeams(data.items ?? []))
+      .catch(() => setTeams([]));
+    AdminAPI.getFmsUsers()
+      .then((data) => setFmsUsers(data.items ?? []))
+      .catch(() => setFmsUsers([]));
+  }, []);
+
+  React.useEffect(() => {
+    if (!teamId) {
+      setCrmUsers([]);
+      return;
+    }
+    let cancelled = false;
+    setCrmLoading(true);
+    AdminAPI.getCrmUsers(teamId)
+      .then((data) => {
+        if (!cancelled) setCrmUsers(data.items ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setCrmUsers([]);
+      })
+      .finally(() => {
+        if (!cancelled) setCrmLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [teamId]);
+
+  const savedCrm = user.crm_user_id?.startsWith("ooredoo-") ? "" : user.crm_user_id ?? "";
   const dirty =
     name.trim() !== (user.name ?? "") ||
     email.trim().toLowerCase() !== user.email.toLowerCase() ||
-    phone.trim() !== (user.phone ?? "");
+    phone.trim() !== (user.phone ?? "") ||
+    crmId.trim() !== savedCrm ||
+    fmsId.trim() !== (user.ooredoo_user_id ?? "");
+  const fmsOptions = fmsId && !fmsUsers.some((item) => item.id === fmsId)
+    ? [{ id: fmsId, label: `Current FMS user (${fmsId})` }, ...fmsUsers]
+    : fmsUsers;
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -131,6 +177,8 @@ function ProfileFields({ user, onSaved }: { user: UserProfile; onSaved: () => Pr
         name: name.trim(),
         email: email.trim(),
         phone: phone.trim(),
+        ...(crmId.trim() ? { crm_user_id: crmId.trim() } : {}),
+        ooredoo_user_id: fmsId.trim(),
       });
       toast.success("Profile updated");
       await onSaved();
@@ -161,6 +209,60 @@ function ProfileFields({ user, onSaved }: { user: UserProfile; onSaved: () => Pr
       <div className="space-y-1.5">
         <Label htmlFor="profile-phone">Phone</Label>
         <Input id="profile-phone" value={phone} onChange={(event) => setPhone(event.target.value)} maxLength={20} />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="profile-crm-team">CRM team</Label>
+        <Select value={teamId || undefined} onValueChange={setTeamId}>
+          <SelectTrigger id="profile-crm-team">
+            <SelectValue placeholder={savedCrm ? "Change the linked CRM user" : "Add a CRM user"} />
+          </SelectTrigger>
+          <SelectContent>
+            {teams.map((team) => (
+              <SelectItem key={team.id} value={team.id}>
+                {team.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {savedCrm ? <p className="text-xs text-muted-foreground">Linked CRM user {savedCrm}</p> : null}
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="profile-crm">CRM user</Label>
+        <Select
+          value={crmUsers.some((item) => item.id === crmId) ? crmId : undefined}
+          onValueChange={setCrmId}
+          disabled={!teamId || crmLoading || crmUsers.length === 0}
+        >
+          <SelectTrigger id="profile-crm">
+            <SelectValue placeholder={!teamId ? "Choose a team first" : crmLoading ? "Loading…" : "Choose CRM user"} />
+          </SelectTrigger>
+          <SelectContent>
+            {crmUsers.map((item) => (
+              <SelectItem key={item.id} value={item.id}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-1.5 sm:col-span-2">
+        <Label htmlFor="profile-fms">FMS user</Label>
+        <Select value={fmsId || "none"} onValueChange={(value) => setFmsId(value === "none" ? "" : value)}>
+          <SelectTrigger id="profile-fms">
+            <SelectValue placeholder="Add an FMS user" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Not linked</SelectItem>
+            {fmsOptions.map((item) => (
+              <SelectItem key={item.id} value={item.id}>
+                {item.label} ({item.id})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">
+          Link both a CRM user and an FMS user when this technician works Medianet and Ooredoo.
+        </p>
       </div>
       {dirty && (
         <div className="flex justify-end sm:col-span-2">
@@ -343,8 +445,8 @@ export default function UserProfilePage() {
         </CardContent>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+      <div className="grid gap-6">
+        <Card>
           <CardHeader>
             <CardTitle>Details</CardTitle>
           </CardHeader>
@@ -362,7 +464,11 @@ export default function UserProfilePage() {
             )}
             <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
               {details
-                .filter((item) => item.label !== "Email" && item.label !== "Phone")
+                .filter((item) =>
+                  canEdit && manageable
+                    ? !["Email", "Phone", "Ticket platform"].includes(item.label) && !item.label.endsWith("user ID")
+                    : item.label !== "Email" && item.label !== "Phone",
+                )
                 .map((item) => (
                   <DetailItem key={item.label} item={item} />
                 ))}
@@ -375,13 +481,9 @@ export default function UserProfilePage() {
             <CardTitle>Account timeline</CardTitle>
           </CardHeader>
           <CardContent>
-            <ol className="relative space-y-5 border-l pl-5">
+            <ol className="grid gap-4 sm:grid-cols-3">
               {timeline.map((item) => (
-                <li key={item.label} className="relative">
-                  <span
-                    aria-hidden
-                    className={`absolute -left-[25px] top-1 h-2.5 w-2.5 rounded-full ring-4 ring-card ${item.tone}`}
-                  />
+                <li key={item.label} className="min-w-0">
                   <p className="text-sm font-medium">{item.label}</p>
                   <p className="text-xs text-muted-foreground">{formatDateTime(item.at)}</p>
                 </li>

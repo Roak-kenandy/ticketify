@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TicketCommentsButton, TicketSearch, ticketMatchesSearch } from "@/components/app/ticket-comments";
 import axiosInterceptorInstance, { apiErrorMessage } from "@/lib/axios-interceptor";
 import { formatMvr } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -123,6 +124,7 @@ export default function StatusDashboardPage() {
   const [view, setView] = React.useState<Bucket>("pending");
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(10);
+  const [query, setQuery] = React.useState("");
   // undefined until the saved choice has been read, so the first request is already filtered.
   const [team, setTeam] = React.useState<TeamOption | null | undefined>(undefined);
   const latest = React.useRef(0);
@@ -179,7 +181,8 @@ export default function StatusDashboardPage() {
   };
 
   const active = BUCKETS.find((bucket) => bucket.key === view) ?? BUCKETS[0];
-  const rows = board?.tickets[view] ?? [];
+  const loaded = board?.tickets[view] ?? [];
+  const rows = loaded.filter((ticket) => ticketMatchesSearch(ticket, query));
   const { pageCount, current, pageRows, rangeStart, rangeEnd } = paginate(rows, page, pageSize);
   const showStatus = (next: Bucket) => {
     setView(next);
@@ -292,16 +295,31 @@ export default function StatusDashboardPage() {
                 <active.icon className="h-4 w-4 text-muted-foreground" />
                 {active.label} tickets
                 {team ? <span className="font-normal text-muted-foreground">· {team.name}</span> : null}
-                {board ? <Badge variant="secondary">{total}</Badge> : null}
+                {board ? (
+                  <Badge variant="secondary">{query.trim() ? rows.length : total}</Badge>
+                ) : null}
               </h2>
-              {total > rows.length ? (
+              <TicketSearch
+                value={query}
+                onChange={(value) => {
+                  setQuery(value);
+                  setPage(1);
+                }}
+              />
+              {!query.trim() && total > loaded.length ? (
                 <span className="text-xs text-muted-foreground">
-                  Showing the newest {rows.length} of {total}
+                  Showing the newest {loaded.length} of {total}
                 </span>
               ) : null}
             </CardHeader>
             {!loading && rows.length === 0 ? (
-              <EmptyState icon={active.icon} title={`No ${active.label.toLowerCase()} tickets`} description={active.empty} />
+              <EmptyState
+                icon={active.icon}
+                title={query.trim() ? "No matching tickets" : `No ${active.label.toLowerCase()} tickets`}
+                description={
+                  query.trim() ? `Nothing matches “${query.trim()}”.` : active.empty
+                }
+              />
             ) : (
               <Table>
                 <TableHeader>
@@ -311,11 +329,12 @@ export default function StatusDashboardPage() {
                     <TableHead>Queue / stage</TableHead>
                     <TableHead>Technician</TableHead>
                     {showDetail ? <TableHead>{active.label}</TableHead> : <TableHead>Created</TableHead>}
+                    <TableHead className="text-right">Comments</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {loading ? (
-                    <TableSkeletonRows columns={5} />
+                    <TableSkeletonRows columns={6} />
                   ) : (
                     pageRows.map((ticket) => (
                       <TableRow key={ticket.id}>
@@ -350,6 +369,9 @@ export default function StatusDashboardPage() {
                             : ticket.creation_date
                               ? moment(ticket.creation_date * 1000).format("DD MMM YYYY")
                               : "—"}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <TicketCommentsButton ticket={ticket} />
                         </TableCell>
                       </TableRow>
                     ))
