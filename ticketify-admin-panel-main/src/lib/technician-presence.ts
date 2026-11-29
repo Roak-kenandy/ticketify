@@ -28,12 +28,13 @@ export type TrackingState = {
   motion_since?: string | null;
   battery_level?: number | null;
   is_charging?: boolean | null;
+  /** False after the phone posts an explicit stop. Absent on older payloads, which keep the silence rules. */
+  sharing?: boolean | null;
 };
 
 /**
- * Traccar Client sends every 15 s while moving (60 s on older setups). Once stop detection decides the phone is
- * stationary it pauses GPS and only sends a heartbeat (set to 5 min; Android may stretch it to
- * ~10 min). Silence is therefore judged against what the phone last said it was doing.
+ * mPro Location Tracker sends about every 15 s. A moving phone is judged against a short silence;
+ * a still phone is allowed longer before dispatch treats the signal as gone.
  */
 export const TRACKING_RULES = {
   movingSilenceMs: 3 * 60 * 1000,
@@ -45,7 +46,8 @@ export type TrackingSignal =
   | { kind: "off_shift" }
   | { kind: "moving"; heardAt: number }
   | { kind: "stopped"; heardAt: number; since: number | null }
-  | { kind: "no_signal"; heardAt: number | null };
+  | { kind: "no_signal"; heardAt: number | null }
+  | { kind: "sharing_off"; heardAt: number | null };
 
 function toMs(value?: string | null): number {
   return value ? Date.parse(value) : NaN;
@@ -61,6 +63,9 @@ export function trackingSignal(
     return { kind: "off_shift" };
   }
   const heard = [toMs(device?.last_seen_at), toMs(lastPointAt)].filter(Number.isFinite);
+  if (device?.sharing === false) {
+    return { kind: "sharing_off", heardAt: heard.length ? Math.max(...heard) : null };
+  }
   if (!heard.length) {
     return { kind: "no_signal", heardAt: null };
   }
@@ -93,9 +98,17 @@ export function describeSignal(signal: TrackingSignal): string | null {
       return signal.heardAt
         ? `No location signal · last seen ${moment(signal.heardAt).fromNow()}`
         : "No location signal";
+    case "sharing_off":
+      return signal.heardAt
+        ? `Location sharing off · ${moment(signal.heardAt).fromNow()}`
+        : "Location sharing off";
     default:
       return null;
   }
+}
+
+export function isSignalStale(signal: TrackingSignal): boolean {
+  return signal.kind === "no_signal" || signal.kind === "sharing_off";
 }
 
 export function isLowBattery(device: TrackingState | null | undefined): boolean {

@@ -13,7 +13,7 @@ import { UserService } from 'src/user/user.service';
 import { parseTraccarPayload } from './traccar-payload';
 
 /**
- * Receives positions from Traccar Client on technicians' phones. There is no
+ * Receives positions from mPro Location Tracker on technicians' phones. There is no
  * JWT here: the per-technician device id is the credential, so unknown ids get
  * 404. Everything else answers 200, otherwise the client retries the point forever.
  */
@@ -44,14 +44,38 @@ export class TrackingController {
   private async ingest(query: unknown, body: unknown) {
     const parsed = parseTraccarPayload(query, body);
     if ('reason' in parsed) {
-      this.logger.warn('Tracking', `Ignored Traccar post: ${parsed.reason}`);
+      const keys = [
+        ...Object.keys((query as object) ?? {}),
+        ...Object.keys((body as object) ?? {}),
+      ];
+      this.logger.warn('Tracking', `Ignored location post: ${parsed.reason} keys=${keys.join(',') || 'none'}`);
       return { ok: true, ignored: parsed.reason };
+    }
+
+    if ('stopped' in parsed && parsed.stopped) {
+      const result = await this.users.recordTrackerStop(parsed.deviceId);
+      this.logger.log(
+        'Tracking',
+        `Location stop device=${parsed.deviceId.slice(0, 8)} result=${result}`,
+      );
+      if (result === 'unknown_device') {
+        throw new NotFoundException('Unknown device');
+      }
+      return { ok: true, stopped: true };
+    }
+
+    if (!('fixes' in parsed)) {
+      return { ok: true, ignored: 'empty' };
     }
 
     let stored = 0;
     let ignored: string | undefined;
     for (const fix of parsed.fixes) {
       const result = await this.users.recordTrackerFix(fix.deviceId, fix);
+      this.logger.log(
+        'Tracking',
+        `Location post device=${fix.deviceId.slice(0, 8)} moving=${fix.isMoving} battery=${fix.battery} charging=${fix.charging} accuracy=${fix.accuracy} result=${result}`,
+      );
       if (result === 'unknown_device') {
         throw new NotFoundException('Unknown device');
       }

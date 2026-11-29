@@ -10,12 +10,14 @@ export type TrackingSetup = {
   presence: "ONLINE" | "BUSY" | "OFFLINE";
   last_point_at: string | null;
   last_point_accuracy: number | null;
-  /** Last time Traccar Client contacted the server, even when the point was not stored. */
+  /** Last time mPro Location Tracker contacted the server, even when the point was not stored. */
   last_seen_at: string | null;
   is_moving?: boolean | null;
   motion_since?: string | null;
   battery_level?: number | null;
   is_charging?: boolean | null;
+  /** False after mPro Location Tracker posts a stop. */
+  sharing?: boolean | null;
   recommended: {
     distance_m: number;
     interval_s: number;
@@ -82,12 +84,15 @@ export function useTrackingSetup(pollMs = 30000) {
 /** Shown while posts are still arriving, including after Service status was switched off. */
 export function stillSharingMessage(setup: TrackingSetup | null): string {
   const charging = setup?.is_charging
-    ? " This phone is charging, so Android often keeps Traccar Client running."
+    ? " This phone is charging, so Android often keeps mPro Location Tracker running."
     : "";
-  return `Your location is still on. Traccar Client is still sending it to dispatch. Switching Service status off does not stop it while the Traccar notification is on the phone. Force-stop Traccar Client and wait until that notification is gone. This screen can keep saying your location is on for up to 15 minutes after the last send.${charging}`;
+  return `Your location is on because mPro Location Tracker is still sending it. Switch Continuous tracking off in that app and wait until its notification is gone. If the phone is switched off without that, this screen can keep saying your location is on for up to 15 minutes after the last send.${charging}`;
 }
 
 export function isTrackingStale(setup: TrackingSetup | null): boolean {
+  if (setup?.sharing === false) {
+    return true;
+  }
   const heard = lastHeardAt(setup);
   if (!heard) {
     return true;

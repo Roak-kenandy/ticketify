@@ -59,10 +59,12 @@ export default function AccountPage() {
   };
 
   const trackingHint = !setup
-    ? "Share your location with dispatch using Traccar Client."
-    : isTrackingStale(setup)
-      ? "Not receiving your location. Tap to check the Traccar Client setup."
-      : "Still on. Traccar Client is still sending your location. Tap to stop it.";
+    ? "Share your location with dispatch."
+    : setup.sharing === false
+      ? "Location sharing is off. Dispatch was told."
+      : isTrackingStale(setup)
+        ? "Not receiving your location. Tap to check the tracker setup."
+        : "Still on. A tracker is still sending your location.";
 
   return (
     <>
@@ -98,7 +100,7 @@ export default function AccountPage() {
         <GroupLabel>Security & device</GroupLabel>
         <Card>
           <Row icon={KeyRound} label="Change password" href="/field/account/password" />
-          <Row icon={MapPin} label="Location tracking (Traccar)" hint={trackingHint} href="/field/tracking" />
+          <Row icon={MapPin} label="mPro Location Tracker" hint={trackingHint} href="/field/tracking" />
           <Row
             icon={Bell}
             label="Job notifications"

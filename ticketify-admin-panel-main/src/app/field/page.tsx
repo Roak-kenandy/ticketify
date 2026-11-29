@@ -117,13 +117,20 @@ export default function DashboardPage() {
             icon={Moon}
             message="You're Offline. Switch to Available to receive jobs and share your location."
           />
+        ) : tracking?.sharing === false ? (
+          <InlineBanner
+            icon={MapPinOff}
+            message="Location sharing is off. Dispatch was told when tracking was switched off."
+            actionLabel="Tracking"
+            onAction={() => router.push("/field/tracking")}
+          />
         ) : tracking && isTrackingStale(tracking) ? (
           <InlineBanner
             icon={MapPinOff}
             message={
               lastHeardAt(tracking)
-                ? `No location received since ${moment(lastHeardAt(tracking)).format("h:mm A, DD MMM")}. Open Traccar Client and make sure Service status is on.`
-                : "Your location is not being shared yet. Set up Traccar Client on this phone."
+                ? `No location received since ${moment(lastHeardAt(tracking)).format("h:mm A, DD MMM")}. Open the tracker and make sure it is still on.`
+                : "Your location is not being shared yet. Set up tracking on this phone."
             }
             actionLabel="Set up"
             onAction={() => router.push("/field/tracking")}

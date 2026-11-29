@@ -19,7 +19,7 @@ Microservices would add cost (distributed tracing, eventual consistency, ops) be
 ```mermaid
 flowchart LR
   Tech[Technician browser /field]
-  Traccar[Traccar Client on phone]
+  Tracker[mPro Location Tracker on phone]
   Admin[Operations console]
   Customer[Customer browser]
   API[mPro Core API]
@@ -29,7 +29,7 @@ flowchart LR
   PG[(PostgreSQL)]
 
   Tech --> API
-  Traccar --> API
+  Tracker --> API
   Admin --> API
   Customer --> Admin
   API --> CRM
@@ -45,7 +45,7 @@ Full operator/handoff detail (Medianet + Ooredoo FMS, deploy, user setup): [TECH
 | Container | Technology | Responsibility |
 |-----------|------------|----------------|
 | ticketify-admin-panel | Next.js | One sign-in for every role. Technicians: `/field` (tickets, inventory, INCA, closure). Office roles: dispatch, users, reports, finance, inventory, customer review UI |
-| Traccar Client | Android/iOS app | Background GPS to `POST /api/v1/tracking/traccar` (per-technician device ID) |
+| mPro Location Tracker | Android app | Background GPS to `POST /api/v1/tracking/traccar` (per-technician device ID) |
 | ticketify-core-api | NestJS + Prisma | Auth, RBAC, ticket orchestration, feedback, audit logs |
 | CRM Backoffice | External REST | Source of truth for Medianet service requests |
 | Ooredoo FMS | External portal (session scrape/post) | Source of truth for Ooredoo tickets (shared tech2 login) |

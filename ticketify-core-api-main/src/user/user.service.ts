@@ -604,7 +604,7 @@ export class UserService {
     return `tk-${randomBytes(9).toString('hex')}`;
   }
 
-  /** Traccar Client settings for the signed-in technician; issues a device id on first use. */
+  /** mPro Location Tracker settings for the signed-in technician; issues a device id on first use. */
   async getTrackingSetup(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -638,6 +638,7 @@ export class UserService {
       motion_since: user.tracking_device?.motion_since ?? null,
       battery_level: user.tracking_device?.battery_level ?? null,
       is_charging: user.tracking_device?.is_charging ?? null,
+      sharing: user.tracking_device?.sharing ?? true,
       // Moving: a point every 15 s so dispatch follows a rider in near real time (Android
       // applies Interval only when Distance is 0).
       // Stopped: stop detection pauses GPS to save battery and the heartbeat keeps checking in;
@@ -666,7 +667,7 @@ export class UserService {
   }
 
   /**
-   * Stores a Traccar Client fix through the same filter as app-posted points.
+   * Stores an mPro Location Tracker fix through the same filter as app-posted points.
    * Points are kept only while the technician is on shift (Available or Busy).
    */
   async recordTrackerFix(
@@ -701,6 +702,7 @@ export class UserService {
       where: { device_id: deviceId },
       data: {
         last_seen_at: now,
+        sharing: true,
         ...(motionKnown ? { is_moving: fix.isMoving } : {}),
         ...(motionKnown && fix.isMoving !== device.is_moving ? { motion_since: now } : {}),
         ...(typeof fix.battery === 'number' ? { battery_level: fix.battery } : {}),
@@ -722,6 +724,25 @@ export class UserService {
       user,
     );
     return 'stored';
+  }
+
+  /**
+   * The phone said tracking is off. Mark sharing off immediately.
+   * A later location post turns it back on.
+   */
+  async recordTrackerStop(deviceId: string): Promise<'stopped' | 'unknown_device'> {
+    const device = await this.prisma.trackingDevice.findUnique({
+      where: { device_id: deviceId },
+      select: { user: { select: { is_active: true } } },
+    });
+    if (!device?.user?.is_active) {
+      return 'unknown_device';
+    }
+    await this.prisma.trackingDevice.update({
+      where: { device_id: deviceId },
+      data: { sharing: false, last_seen_at: new Date() },
+    });
+    return 'stopped';
   }
 
   

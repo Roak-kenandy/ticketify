@@ -12,9 +12,6 @@ import { useSession } from "@/lib/field/session";
 import { presenceFromUser } from "@/lib/field/ticket-meta";
 import { isTrackingStale, stillSharingMessage, useTrackingSetup } from "@/lib/field/tracking";
 
-const PLAY_STORE = "https://play.google.com/store/apps/details?id=org.traccar.client";
-const APP_STORE = "https://apps.apple.com/app/traccar-client/id843156974";
-
 export default function TrackingPage() {
   const { user } = useSession();
   const { setup, error, loading, reload, reset } = useTrackingSetup(30000);
@@ -23,6 +20,7 @@ export default function TrackingPage() {
   const [refreshing, setRefreshing] = React.useState(false);
 
   const onShift = presenceFromUser(user) !== "OFFLINE";
+  const sharingOff = setup?.sharing === false;
   const stale = isTrackingStale(setup);
 
   const onRefresh = async () => {
@@ -35,7 +33,7 @@ export default function TrackingPage() {
     setResetting(true);
     try {
       await reset();
-      showSuccess("New device identifier created. Enter it in Traccar Client.");
+      showSuccess("New device identifier created. Enter it in mPro Location Tracker.");
       setConfirmReset(false);
     } catch (err: any) {
       showError(err?.message || "Could not reset the device identifier");
@@ -46,7 +44,7 @@ export default function TrackingPage() {
 
   return (
     <>
-      <ScreenHeader title="Location tracking" subtitle="Share your location with dispatch using Traccar Client" />
+      <ScreenHeader title="Location tracking" subtitle="Share your location with dispatch using mPro Location Tracker" />
       <main className="mx-auto flex max-w-3xl flex-col gap-4 p-4 pb-16">
         {loading && !setup ? (
           <div className="flex flex-col gap-3 rounded-lg bg-white p-5 shadow-card">
@@ -74,7 +72,13 @@ export default function TrackingPage() {
               </div>
               <div className="flex-1">
                 <p className={cn("text-base font-bold", !onShift ? "text-ink" : stale ? "text-warning" : "text-success")}>
-                  {!onShift ? "Not sharing (Offline)" : stale ? "Not receiving your location" : "Receiving your location"}
+                  {!onShift
+                    ? "Not sharing (Offline)"
+                    : sharingOff
+                      ? "Location sharing is off"
+                      : stale
+                        ? "Not receiving your location"
+                        : "Receiving your location"}
                 </p>
                 <p className="mt-0.5 text-[13px] text-gray2">
                   {setup.last_point_at
@@ -85,7 +89,7 @@ export default function TrackingPage() {
                 </p>
                 {setup.last_seen_at ? (
                   <p className="mt-0.5 text-[13px] text-gray2">
-                    Traccar Client last checked in {moment(setup.last_seen_at).fromNow()}
+                    mPro Location Tracker last checked in {moment(setup.last_seen_at).fromNow()}
                     {setup.is_moving === false
                       ? ` · stopped${setup.motion_since ? ` since ${moment(setup.motion_since).format("h:mm A")}` : ""}`
                       : setup.is_moving === true
@@ -99,6 +103,11 @@ export default function TrackingPage() {
                 <p className="mt-1 text-xs text-gray2">
                   Locations are saved only while you are Available or Busy. Switch to Offline when your shift ends.
                 </p>
+                {onShift && sharingOff ? (
+                  <p className="mt-2 text-[13px] font-medium leading-5 text-ink">
+                    Dispatch was told when tracking was switched off. The next location post turns it back on.
+                  </p>
+                ) : null}
                 {onShift && !stale ? (
                   <p className="mt-2 text-[13px] font-medium leading-5 text-ink">{stillSharingMessage(setup)}</p>
                 ) : null}
@@ -115,30 +124,24 @@ export default function TrackingPage() {
             </div>
 
             <section className="flex flex-col gap-3 rounded-lg bg-white p-5 shadow-card">
-              <h2 className="text-base font-semibold text-ink">Your Traccar Client settings</h2>
+              <h2 className="text-base font-semibold text-ink">Your mPro Location Tracker settings</h2>
               <p className="text-[13px] text-gray2">
-                Enter these two values in Traccar Client on your phone. The server URL is the same for every technician;
-                the device identifier is yours only.
+                Enter these two values in mPro Location Tracker. Switching Continuous tracking off tells dispatch
+                immediately. The server URL is the same for every technician; the device identifier is yours only.
               </p>
               {setup.server_url ? (
                 <CopyField label="Server URL" value={setup.server_url} />
               ) : (
                 <InlineBanner
                   tone="error"
-                  message="The server URL is not configured yet. Ask an administrator to set TRACCAR_SERVER_URL on the API."
+                  message="The server URL is not configured yet. Ask an administrator to set the tracking server URL on the API."
                 />
               )}
               <CopyField label="Device identifier" value={setup.device_id} mono />
               <div className="mt-1 grid grid-cols-1 gap-2 rounded-md bg-surface p-3 sm:grid-cols-2">
                 <Setting label="Location accuracy" value="High" />
-                <Setting label="Distance" value={`${setup.recommended.distance_m} m`} />
-                <Setting label="Interval" value={`${setup.recommended.interval_s} s`} />
-                <Setting label="Offline buffering" value="On" />
-                <Setting label="Stop detection (Advanced)" value={setup.recommended.stop_detection ? "On" : "Off"} />
-                {setup.recommended.heartbeat_s ? (
-                  <Setting label="Stationary heartbeat (Advanced)" value={`${setup.recommended.heartbeat_s} s`} />
-                ) : null}
-                <Setting label="Wake lock (Advanced)" value={setup.recommended.wake_lock === false ? "Off" : "On"} />
+                <Setting label="Update interval" value={`${setup.recommended.interval_s} s`} />
+                <Setting label="Notification" value="Stays on while sharing" />
               </div>
             </section>
 
@@ -146,38 +149,23 @@ export default function TrackingPage() {
               <h2 className="text-base font-semibold text-ink">Set up on your phone</h2>
               <ol className="flex flex-col gap-3">
                 <Step n={1}>
-                  Install <b>Traccar Client</b> from the{" "}
-                  <a className="font-semibold text-info underline" href={PLAY_STORE} target="_blank" rel="noreferrer">
-                    Play Store
-                  </a>{" "}
-                  or{" "}
-                  <a className="font-semibold text-info underline" href={APP_STORE} target="_blank" rel="noreferrer">
-                    App Store
-                  </a>
-                  .
+                  Install <b>mPro Location Tracker</b> on this phone. It is the company app, not a store download.
                 </Step>
                 <Step n={2}>
-                  Open it and paste the <b>Device identifier</b> and <b>Server URL</b> shown above. Use the
-                  copy buttons: the URL must start with <b>https://</b> and end with <b>/tracking/traccar</b>, and
-                  the identifier must match exactly (it starts with <b>tk-</b>).
+                  Open it and paste the <b>Device identifier</b> and <b>Server URL</b> shown above. Use the copy
+                  buttons. The identifier must match exactly (it starts with <b>tk-</b>).
                 </Step>
                 <Step n={3}>
-                  Set <b>Location accuracy</b> to High, <b>Distance</b> to {setup.recommended.distance_m} m and{" "}
-                  <b>Interval</b> to {setup.recommended.interval_s} s. Under <b>Advanced</b>, keep{" "}
-                  <b>Stop detection on</b>, set <b>Stationary heartbeat</b> to {setup.recommended.heartbeat_s ?? 300} s
-                  and turn <b>Wake lock on</b>. While you work on site the app saves battery and checks in every few
-                  minutes; dispatch sees “Stopped”, not “No location signal”.
+                  Allow location, including while the app is in the background, and leave the mPro Location Tracker
+                  notification on. Set the app&apos;s battery usage to <b>Unrestricted</b> so Android does not stop it.
                 </Step>
                 <Step n={4}>
-                  When asked, allow location <b>“Allow all the time”</b>, keep Traccar notifications on, and set the
-                  app&apos;s battery usage to <b>Unrestricted</b> so Android does not stop it.
+                  Switch on <b>Continuous tracking</b>. The phone sends a point about every {setup.recommended.interval_s}{" "}
+                  seconds while that notification is showing.
                 </Step>
                 <Step n={5}>
-                  Switch on <b>Service status</b> (continuous tracking) and leave the app running in the background.
-                </Step>
-                <Step n={6}>
-                  Set yourself to <b>Available</b> on the Dashboard. This page shows “Receiving your location” within a
-                  couple of minutes.
+                  Set yourself to <b>Available</b> on the Dashboard. This page shows “Receiving your location” once a
+                  point arrives. Switching Continuous tracking off tells dispatch immediately.
                 </Step>
               </ol>
             </section>
@@ -185,8 +173,8 @@ export default function TrackingPage() {
             <section className="flex flex-col gap-2 rounded-lg bg-white p-5 shadow-card">
               <h2 className="text-base font-semibold text-ink">Changed or lost your phone?</h2>
               <p className="text-[13px] text-gray2">
-                Create a new device identifier. The old one stops working immediately, so enter the new one in Traccar
-                Client on your current phone.
+                Create a new device identifier. The old one stops working immediately, so enter the new one in mPro
+                Location Tracker on your current phone.
               </p>
               <button
                 type="button"
@@ -204,7 +192,7 @@ export default function TrackingPage() {
       <ConfirmDialog
         open={confirmReset}
         title="Create a new device identifier?"
-        message="Traccar Client stops sending your location until you enter the new identifier in it."
+        message="mPro Location Tracker stops sending your location until you enter the new identifier in it."
         confirmText="Create new"
         destructive
         loading={resetting}

@@ -50,7 +50,7 @@ describe('parseTraccarPayload', () => {
         ],
       },
     );
-    expect(result.ok && result.fixes.map((f) => f.latitude)).toEqual([
+    expect(result.ok && 'fixes' in result && result.fixes.map((f) => f.latitude)).toEqual([
       4.17, 4.18,
     ]);
   });
@@ -89,7 +89,7 @@ describe('parseTraccarPayload', () => {
       {},
       { deviceid: 'tk-abc123', lat: '4.1', lon: '73.5' },
     );
-    expect(result.ok && result.fixes[0].deviceId).toBe('tk-abc123');
+    expect(result.ok && 'fixes' in result && result.fixes[0].deviceId).toBe('tk-abc123');
   });
 
   it('reads stationary heartbeats and legacy battery fields', () => {
@@ -105,7 +105,7 @@ describe('parseTraccarPayload', () => {
         },
       },
     );
-    expect(heartbeat.ok && heartbeat.fixes[0]).toMatchObject({
+    expect(heartbeat.ok && 'fixes' in heartbeat && heartbeat.fixes[0]).toMatchObject({
       isMoving: false,
       battery: null,
       charging: true,
@@ -114,7 +114,7 @@ describe('parseTraccarPayload', () => {
       { id: 'tk-abc123', lat: '4.1', lon: '73.5', batt: '42.6', charge: 'false', motion: 'true' },
       undefined,
     );
-    expect(legacy.ok && legacy.fixes[0]).toMatchObject({
+    expect(legacy.ok && 'fixes' in legacy && legacy.fixes[0]).toMatchObject({
       isMoving: true,
       battery: 43,
       charging: false,
@@ -129,7 +129,7 @@ describe('parseTraccarPayload', () => {
         location: { mock: true, coords: { latitude: 4.1, longitude: 73.5 } },
       },
     );
-    expect(result.ok && result.fixes[0].mock).toBe(true);
+    expect(result.ok && 'fixes' in result && result.fixes[0].mock).toBe(true);
   });
 
   it('rejects missing or malformed device ids', () => {
@@ -142,6 +142,21 @@ describe('parseTraccarPayload', () => {
     ).toEqual({
       ok: false,
       reason: 'invalid_device_id',
+    });
+  });
+
+  it('accepts an explicit stop without coordinates', () => {
+    expect(parseTraccarPayload({ id: 'tk-abc123', event: 'stopped' }, undefined)).toEqual({
+      ok: true,
+      stopped: true,
+      deviceId: 'tk-abc123',
+    });
+    expect(
+      parseTraccarPayload({ id: 'tk-abc123', event: 'offline', lat: '4.1', lon: '73.5' }, undefined),
+    ).toEqual({
+      ok: true,
+      stopped: true,
+      deviceId: 'tk-abc123',
     });
   });
 

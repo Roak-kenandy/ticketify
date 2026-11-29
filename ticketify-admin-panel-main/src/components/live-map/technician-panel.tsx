@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { initials } from "@/lib/access";
 import {
   describeSignal,
+  isSignalStale,
   isLowBattery,
   PRESENCE_UI,
   resolveTechnicianPresence,
@@ -307,7 +308,7 @@ function TechnicianRow({
           <span
             className={cn(
               "mt-0.5 flex items-center gap-1 text-xs",
-              signal.kind === "no_signal"
+              isSignalStale(signal)
                 ? "font-medium text-amber-600 dark:text-amber-400"
                 : "text-muted-foreground",
             )}

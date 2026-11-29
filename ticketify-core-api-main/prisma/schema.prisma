@@ -149,15 +149,17 @@ model UserLocationTracking {
   @@map("user_location_tracking")
 }
 
-/// Traccar Client device identifier per technician. Kept off the users table so
+/// mPro Location Tracker device identifier per technician. Kept off the users table so
 /// user payloads never expose it: anyone holding it can post that user's location.
 model TrackingDevice {
   id         String   @id @default(cuid())
   user_id    String   @unique
   device_id  String   @unique
-  /// Last time Traccar Client contacted the server with this id, stored or not (off shift, filtered).
+  /// Last time a tracker contacted the server with this id, stored or not (off shift, filtered).
   last_seen_at DateTime?
-  /// Traccar motion state from the last post; false while stop detection holds the phone stationary.
+  /// False only after the phone posts an explicit stop. Stays true until that post arrives.
+  sharing     Boolean  @default(true)
+  /// Motion from the last post; false while the phone is still.
   is_moving    Boolean?
   /// When is_moving last changed, e.g. when the technician arrived on site.
   motion_since DateTime?

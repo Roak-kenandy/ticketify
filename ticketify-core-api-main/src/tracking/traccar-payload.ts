@@ -1,4 +1,4 @@
-/** Device identifiers we issue, and what Traccar Client accepts as an id. */
+/** Device identifiers we issue, and what mPro Location Tracker sends as an id. */
 export const DEVICE_ID_PATTERN = /^[A-Za-z0-9._-]{4,64}$/;
 
 export type TraccarFix = {
@@ -17,6 +17,7 @@ export type TraccarFix = {
 };
 
 export type ParseResult =
+  | { ok: true; stopped: true; deviceId: string }
   | { ok: true; fixes: TraccarFix[] }
   | { ok: false; reason: string };
 
@@ -122,7 +123,7 @@ function fromJsonLocation(
 }
 
 /**
- * Accepts both Traccar Client formats:
+ * Accepts the phone payload, in either of the shapes already in the field:
  *  - v9+: JSON `{ device_id, location: { timestamp, coords: {...}, mock } }`
  *    (some builds batch `location` as an array);
  *  - legacy OsmAnd: query or form fields `id`, `lat`, `lon`, `timestamp`, `accuracy`.
@@ -150,6 +151,13 @@ export function parseTraccarPayload(
   }
   if (!DEVICE_ID_PATTERN.test(deviceId)) {
     return { ok: false, reason: 'invalid_device_id' };
+  }
+
+  // mPro Tracker posts this when the technician switches tracking off, before the
+  // service exits. Coordinates are optional: the stop is a state change, not a point.
+  const event = firstString(b.event, q.event)?.toLowerCase();
+  if (event === 'stopped' || event === 'offline' || event === 'stop') {
+    return { ok: true, stopped: true, deviceId };
   }
 
   const locations = Array.isArray(b.location)

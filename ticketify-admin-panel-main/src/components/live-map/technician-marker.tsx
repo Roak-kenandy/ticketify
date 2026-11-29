@@ -8,6 +8,7 @@ import {
   isLowBattery,
   PRESENCE_UI,
   resolveTechnicianPresence,
+  isSignalStale,
   trackingSignal,
 } from "@/lib/technician-presence";
 import type { Technician } from "./types";
@@ -34,7 +35,7 @@ export function TechnicianMarker({
     technician.tracking_device,
     technician.user_location_tracking?.[0]?.created_at,
   );
-  const stale = signal.kind === "no_signal";
+  const stale = isSignalStale(signal);
   const stopped = signal.kind === "stopped";
   const lowBattery = presence !== "offline" && isLowBattery(technician.tracking_device);
   const signalText = describeSignal(signal);

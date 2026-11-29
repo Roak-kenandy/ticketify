@@ -23,7 +23,7 @@ This handbook covers the product from zero: what it is, how pieces connect, Medi
 | **BML Connect** | Customer payments |
 | **Ooredoo Bulk SMS** | SMS notifications |
 | **OneSignal** | Push (optional) |
-| **Traccar Client** | Technician GPS |
+| **mPro Location Tracker** | Technician GPS |
 
 **Important dual-source rule:** every mPro user is either `MEDIANET` or `OOREDOO`. Ticket APIs branch on that. Medianet techs never hit FMS; Ooredoo techs never hit CRM ticket lists.
 
