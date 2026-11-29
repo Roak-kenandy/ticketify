@@ -162,7 +162,8 @@ export class StockRequestService {
     return { ...request, lines: request.lines as RequestLine[] };
   }
 
+  /** The inventory desk, not a supervisor who can also take stock for themselves. */
   private isStore(actor: StockActor) {
-    return Boolean(actor.access?.store);
+    return Boolean(actor.access?.store) && !actor.access?.stock_holder;
   }
 }

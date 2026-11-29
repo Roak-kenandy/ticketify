@@ -29,7 +29,7 @@ export const ACCESS: Record<
   admin: role({ full_access: true }),
   technician: role({ field_technician: true }, { technician_app: 'VIEW' }),
   supervisor: role(
-    { stock_holder: true },
+    { stock_holder: true, store: true },
     {
       live_map: 'VIEW',
       dashboard: 'VIEW',

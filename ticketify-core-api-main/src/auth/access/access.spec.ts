@@ -72,7 +72,7 @@ describe('can / meetsAny', () => {
 
   it('requires the capability as well as the screen level', () => {
     expect(meetsAny(ACCESS.inventory, R.STORE_EDIT)).toBe(true);
-    expect(meetsAny(ACCESS.supervisor, R.STORE_EDIT)).toBe(false);
+    expect(meetsAny(ACCESS.supervisor, R.STORE_EDIT)).toBe(true);
     expect(meetsAny(ACCESS.supervisor, R.HOLDER_EDIT)).toBe(true);
     expect(meetsAny(ACCESS.inventory, R.HOLDER_EDIT)).toBe(false);
     expect(meetsAny(ACCESS.admin, R.STORE_EDIT)).toBe(true);

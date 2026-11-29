@@ -50,6 +50,9 @@ function tokenSubject(): string | null {
 export function storeAccess(access: UserAccess): void {
   if (typeof window === "undefined") return;
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ sub: tokenSubject(), access }));
+  if (typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new Event("ticketify-access"));
+  }
 }
 
 export function clearAccess(): void {

@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Camera, CircleAlert, CircleCheck, Loader2, ScanLine, X } from "lucide-react";
 import { ScanButton } from "@/components/app/scan-button";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -124,6 +124,9 @@ export function ScanField({
           autoCapitalize="characters"
         />
       </div>
+      <Button type="button" variant="outline" disabled={disabled || !value.trim()} onClick={() => flush(value)}>
+        Add
+      </Button>
       <ScanButton
         ponOnly={ponOnly}
         multiple

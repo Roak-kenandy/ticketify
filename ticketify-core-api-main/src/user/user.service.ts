@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -129,7 +130,7 @@ export class UserService {
     };
   }
 
-  /** Name, phone, role and per-screen overrides; overrides are replaced as a set. */
+  /** Name, email, phone, role and per-screen overrides; overrides are replaced as a set. */
   async updateUser(id: string, dto: UpdateUserDto, actor: ManagingUser) {
     const user = await this.prisma.user.findUnique({
       where: { id },
@@ -163,6 +164,15 @@ export class UserService {
       await this.assertNotLastFullAccess('remove full access from');
     }
 
+    const email = dto.email?.trim().toLowerCase();
+    if (email && email !== user.email.toLowerCase()) {
+      const taken = await this.prisma.user.findFirst({
+        where: { email: { equals: email, mode: 'insensitive' }, NOT: { id } },
+        select: { id: true },
+      });
+      if (taken) throw new ConflictException('That email is already used.');
+    }
+
     const overrides =
       dto.permissions !== undefined
         ? normalizeOverrides(role, dto.permissions)
@@ -170,12 +180,14 @@ export class UserService {
           ? normalizeOverrides(role, user.permissions)
           : null;
 
+    try {
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id },
         data: {
           name: dto.name?.trim(),
-          phone: dto.phone?.trim(),
+          ...(email ? { email } : {}),
+          ...(dto.phone !== undefined ? { phone: dto.phone.trim() || null } : {}),
           role_id: roleId,
         },
       });
@@ -188,6 +200,16 @@ export class UserService {
         }
       }
     });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        'code' in error &&
+        (error as { code?: string }).code === 'P2002'
+      ) {
+        throw new ConflictException('That email is already used.');
+      }
+      throw error;
+    }
     await this.activity.createUserLog('Admin updated the account', user);
     return this.getUserById(id);
   }

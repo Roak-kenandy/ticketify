@@ -29,7 +29,6 @@ import {
   type StockSummaryRow,
   type StockTechnician,
 } from "@/lib/inventory";
-import { cn } from "@/lib/utils";
 import { AddItemPicker } from "./add-item-picker";
 import { NoticeLine, ScanField, SerialChips, SerialText, type Notice } from "./serial-scan";
 
@@ -126,6 +125,7 @@ export function IssueStockDialog({
   open,
   technicians,
   defaultTechnician,
+  toSelf,
   request,
   onClose,
   onDone,
@@ -133,6 +133,8 @@ export function IssueStockDialog({
   open: boolean;
   technicians: StockTechnician[];
   defaultTechnician?: string;
+  /** Supervisor taking stock for themselves. Hides the supervisor list. */
+  toSelf?: { id: string; name: string } | null;
   /** Prefills the supervisor and items, and closes the request on success. */
   request?: StockRequest | null;
   onClose: () => void;
@@ -159,7 +161,8 @@ export function IssueStockDialog({
   React.useEffect(() => {
     if (!open) return;
     const fallback = supervisors.some((holder) => holder.id === defaultTechnician) ? defaultTechnician : "";
-    setTechnician(request?.requested_by_user_id ?? fallback ?? "");
+    const self = !request && toSelf?.id ? toSelf.id : "";
+    setTechnician(request?.requested_by_user_id ?? self ?? fallback ?? "");
     setReference("");
     setNotes(request?.notes ? `Request: ${request.notes}` : "");
     setLines([]);
@@ -195,7 +198,7 @@ export function IssueStockDialog({
       })
       .catch(() => toast.error("Couldn't load the item list."));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, defaultTechnician, request]);
+  }, [open, defaultTechnician, request, toSelf?.id]);
 
   const errors = lines.map((line) => {
     if (line.item.serialized) {
@@ -307,7 +310,8 @@ export function IssueStockDialog({
             : { item_id: line.item.id, quantity: Number(line.quantity), unit: line.unit },
         ),
       });
-      const name = supervisors.find((holder) => holder.id === technician)?.name ?? "supervisor";
+      const name =
+        toSelf && technician === toSelf.id ? "you" : supervisors.find((holder) => holder.id === technician)?.name ?? "supervisor";
       toast.success(`Issued ${lines.length} item${lines.length === 1 ? "" : "s"} to ${name}`);
       onClose();
       onDone();
@@ -331,22 +335,32 @@ export function IssueStockDialog({
       >
         <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
           <DialogHeader className="border-b px-6 py-4 pr-12">
-            <DialogTitle>{request ? `Fulfil ${request.requested_by_name}'s request` : "Issue items to a supervisor"}</DialogTitle>
+            <DialogTitle>
+              {request ? `Fulfil ${request.requested_by_name}'s request` : toSelf ? "Issue to me" : "Issue items to a supervisor"}
+            </DialogTitle>
             <DialogDescription>
-              Supervisors hand these items out to their technicians. Scan each ONT box with a handheld scanner or the
-              camera so every unit is tracked from the store to the customer.
+              {toSelf && !request
+                ? "These items move from the store into your stock. Hand them to a technician when you are ready. Scan each ONT so it stays tracked."
+                : "These items go to one supervisor, who hands them to their technicians. Scan each ONT so it stays tracked."}
             </DialogDescription>
           </DialogHeader>
 
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 py-4">
             <div className="grid gap-4 sm:grid-cols-2">
-              <HolderSelect
-                label="Supervisor"
-                holders={supervisors}
-                value={technician}
-                onChange={setTechnician}
-                disabled={busy || Boolean(request)}
-              />
+              {toSelf && !request ? (
+                <div className="space-y-1.5">
+                  <Label>Stock goes to</Label>
+                  <p className="flex h-9 items-center rounded-md border bg-muted/40 px-3 text-sm">You</p>
+                </div>
+              ) : (
+                <HolderSelect
+                  label="Supervisor"
+                  holders={supervisors}
+                  value={technician}
+                  onChange={setTechnician}
+                  disabled={busy || Boolean(request)}
+                />
+              )}
               <div className="space-y-1.5">
                 <Label htmlFor="issue-ref">Slip / reference (optional)</Label>
                 <Input
@@ -500,12 +514,15 @@ export function ReturnStockDialog({
   open,
   technicians,
   defaultTechnician,
+  toSelf,
   onClose,
   onDone,
 }: {
   open: boolean;
   technicians: StockTechnician[];
   defaultTechnician?: string;
+  /** Supervisor returning their own stock. Hides other holders. */
+  toSelf?: string | null;
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -520,23 +537,25 @@ export function ReturnStockDialog({
   const [showErrors, setShowErrors] = React.useState(false);
   const [notice, setNotice] = React.useState<Notice | null>(null);
   const [camera, setCamera] = React.useState(false);
+  const [serialDraft, setSerialDraft] = React.useState<Record<string, string>>({});
   const slipKey = React.useRef(newSlipKey("ret"));
   const linesRef = React.useRef(lines);
   linesRef.current = lines;
 
   React.useEffect(() => {
     if (!open) return;
-    setTechnician(defaultTechnician ?? "");
+    setTechnician(toSelf || defaultTechnician || "");
     setNotes("");
     setPickerOpen(false);
     setShowErrors(false);
     setCamera(false);
     slipKey.current = newSlipKey("ret");
-  }, [open, defaultTechnician]);
+  }, [open, defaultTechnician, toSelf]);
 
   React.useEffect(() => {
     setLines([]);
     setNotice(null);
+    setSerialDraft({});
     setHoldings([]);
     setSerials([]);
     if (!open || !technician) return;
@@ -586,7 +605,7 @@ export function ReturnStockDialog({
     slipKey.current = newSlipKey("ret");
   }
 
-  const holderName = technicians.find((holder) => holder.id === technician)?.name ?? "this person";
+  const holderName = toSelf ? "you" : technicians.find((holder) => holder.id === technician)?.name ?? "this person";
   const hasSerialized = holdings.some((row) => row.serialized);
 
   /** A scanned box ticks its serial, adding the item line if it isn't on the slip yet. */
@@ -605,13 +624,13 @@ export function ReturnStockDialog({
           setNotice({
             ok: false,
             text: row
-              ? `${serial} (${row.item_name}) is not held by ${holderName}: ${
-                  row.status === "WITH_SUPERVISOR" || row.status === "WITH_TECHNICIAN"
-                    ? `it is with ${row.technician_name ?? "someone else"}`
-                    : row.status === "CONSUMED"
-                      ? `installed on SR ${row.sr_number ?? row.crm_ticket_id ?? "—"}`
-                      : "it is already in the store"
-                }`
+              ? row.status === "RETURNED" || row.status === "FAULTY"
+                ? `${serial} is already in the store, so it cannot be returned again.`
+                : `${serial} (${row.item_name}) is not held by ${holderName}: ${
+                    row.status === "WITH_SUPERVISOR" || row.status === "WITH_TECHNICIAN"
+                      ? `it is with ${row.technician_name ?? "someone else"}`
+                      : `installed on SR ${row.sr_number ?? row.crm_ticket_id ?? "—"}`
+                  }`
               : `${serial} was never issued from the store`,
           }),
         )
@@ -672,21 +691,29 @@ export function ReturnStockDialog({
       >
         <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
           <DialogHeader className="border-b px-6 py-4 pr-12">
-            <DialogTitle>Record a return</DialogTitle>
+            <DialogTitle>{toSelf ? "Return my items to the store" : "Record a return"}</DialogTitle>
             <DialogDescription>
-              Items a supervisor or technician hands back to the store. Good items can be issued again; faulty ones are
-              kept apart.
+              {toSelf
+                ? "Good items go back into the store and can be issued again. Faulty items stay out of circulation."
+                : "Items a supervisor or technician hands back to the store. Good items can be issued again; faulty ones stay out of circulation."}
             </DialogDescription>
           </DialogHeader>
 
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 py-4">
-            <HolderSelect
-              label="Returned by"
-              holders={technicians}
-              value={technician}
-              onChange={setTechnician}
-              disabled={busy}
-            />
+            {toSelf ? (
+              <div className="space-y-1.5">
+                <Label>Returning</Label>
+                <p className="flex h-9 items-center rounded-md border bg-muted/40 px-3 text-sm">Your stock</p>
+              </div>
+            ) : (
+              <HolderSelect
+                label="Returned by"
+                holders={technicians}
+                value={technician}
+                onChange={setTechnician}
+                disabled={busy}
+              />
+            )}
 
             {technician && (
               <div className="space-y-3">
@@ -699,12 +726,34 @@ export function ReturnStockDialog({
                   <p className="text-sm text-muted-foreground">They hold no issued stock.</p>
                 ) : null}
 
+                {!loading && holdings.length > 0 && (
+                  <AddItemPicker
+                    open={pickerOpen}
+                    onOpenChange={setPickerOpen}
+                    label={lines.length ? "Add another item" : "Add"}
+                    placeholder="Search what they hold…"
+                    disabled={busy}
+                    options={holdings
+                      .filter((row) => !lines.some((line) => line.holding.item_id === row.item_id))
+                      .map((row) => ({
+                        id: row.item_id,
+                        label: row.item_name,
+                        code: row.item_code,
+                        hint: `Holds ${formatQuantity(row.in_hand, row.uom)}`,
+                        serialized: row.serialized,
+                      }))}
+                    onPick={addHolding}
+                  />
+                )}
+
                 {!loading && hasSerialized && (
                   <div className="space-y-2 rounded-lg border border-dashed p-3">
-                    <Label htmlFor="return-scan">Scan returned ONTs / serial items</Label>
+                    <Label htmlFor="return-scan">Or scan a serial</Label>
+                    <p className="text-xs text-muted-foreground">
+                      Use Add and type the serial if the scanner is not working.
+                    </p>
                     <ScanField
                       id="return-scan"
-                      autoFocus
                       captureKeys
                       disabled={busy}
                       onScan={scanReturn}
@@ -750,32 +799,66 @@ export function ReturnStockDialog({
                         </Button>
                       </div>
                       {line.holding.serialized ? (
-                        <div className="flex flex-wrap gap-2">
-                          {available.map((unit) => {
-                            const checked = line.serials.includes(unit.serial_number);
-                            return (
-                              <label
-                                key={unit.serial_number}
-                                className={cn(
-                                  "flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 font-mono text-xs",
-                                  checked && "border-primary bg-accent",
-                                )}
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() =>
-                                    update(line.key, {
-                                      serials: checked
-                                        ? line.serials.filter((serial) => serial !== unit.serial_number)
-                                        : [...line.serials, unit.serial_number],
-                                    })
-                                  }
-                                />
-                                <SerialText serial={unit.serial_number} />
-                              </label>
-                            );
-                          })}
+                        <div className="space-y-2">
+                          <Label htmlFor={`ret-serial-${line.key}`}>Type the serial</Label>
+                          <div className="flex gap-2">
+                            <Input
+                              id={`ret-serial-${line.key}`}
+                              value={serialDraft[line.key] ?? ""}
+                              disabled={busy}
+                              placeholder="e.g. 485754437F1568B9"
+                              className="font-mono uppercase placeholder:font-sans placeholder:normal-case"
+                              autoComplete="off"
+                              spellCheck={false}
+                              onChange={(e) =>
+                                setSerialDraft((current) => ({ ...current, [line.key]: e.target.value }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  const typed = serialDraft[line.key] ?? "";
+                                  setSerialDraft((current) => ({ ...current, [line.key]: "" }));
+                                  scanReturn(typed);
+                                }
+                              }}
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={busy || !(serialDraft[line.key] ?? "").trim()}
+                              onClick={() => {
+                                const typed = serialDraft[line.key] ?? "";
+                                setSerialDraft((current) => ({ ...current, [line.key]: "" }));
+                                scanReturn(typed);
+                              }}
+                            >
+                              Add
+                            </Button>
+                          </div>
+                          <SerialChips
+                            serials={line.serials}
+                            onRemove={(serial) =>
+                              update(line.key, { serials: line.serials.filter((other) => other !== serial) })
+                            }
+                          />
+                          {available.some((unit) => !line.serials.includes(unit.serial_number)) && (
+                            <div className="flex flex-wrap gap-2">
+                              {available
+                                .filter((unit) => !line.serials.includes(unit.serial_number))
+                                .map((unit) => (
+                                  <button
+                                    key={unit.serial_number}
+                                    type="button"
+                                    className="rounded-md border px-2.5 py-1.5 text-left hover:bg-accent"
+                                    onClick={() =>
+                                      update(line.key, { serials: [...line.serials, unit.serial_number] })
+                                    }
+                                  >
+                                    <SerialText serial={unit.serial_number} />
+                                  </button>
+                                ))}
+                            </div>
+                          )}
                         </div>
                       ) : (
                         <div className="flex items-end gap-2">
@@ -801,23 +884,6 @@ export function ReturnStockDialog({
                   );
                 })}
 
-                {holdings.length > 0 && (
-                  <AddItemPicker
-                    open={pickerOpen}
-                    onOpenChange={setPickerOpen}
-                    label={lines.length ? "Add another returned item" : "Add returned item"}
-                    placeholder="Search what they hold…"
-                    disabled={busy}
-                    options={holdings.map((row) => ({
-                      id: row.item_id,
-                      label: row.item_name,
-                      code: row.item_code,
-                      hint: `Holds ${formatQuantity(row.in_hand, row.uom)}`,
-                      serialized: row.serialized,
-                    }))}
-                    onPick={addHolding}
-                  />
-                )}
               </div>
             )}
 

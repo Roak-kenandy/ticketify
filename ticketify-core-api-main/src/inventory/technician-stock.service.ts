@@ -290,6 +290,7 @@ export class TechnicianStockService {
 
   /** Store → supervisor. Optionally closes the supervisor's stock request. */
   async issue(actor: StockActor, dto: StockIssueDto) {
+    this.assertOwnStock(actor, dto.technician_user_id, 'You can only take stock for yourself.');
     const supervisor = await this.findHolder(dto.technician_user_id, 'SUPERVISOR');
     const batchId = `iss:${dto.idempotency_key}`;
     if (await this.batchExists(batchId)) {
@@ -334,8 +335,9 @@ export class TechnicianStockService {
     return this.batch(batchId);
   }
 
-  /** Any holder → store (good or faulty). */
+  /** Any holder → store (good or faulty). A supervisor can only return their own stock. */
   async returnStock(actor: StockActor, dto: StockReturnDto) {
+    this.assertOwnStock(actor, dto.technician_user_id, 'You can only return your own stock to the store.');
     const holder = await this.findHolder(dto.technician_user_id);
     const batchId = `ret:${dto.idempotency_key}`;
     if (await this.batchExists(batchId)) {
@@ -706,6 +708,13 @@ export class TechnicianStockService {
       );
     }
     return { id: user.id, name: user.name?.trim() || user.email, kind: found };
+  }
+
+  /** Supervisors take and return stock for themselves. The inventory team can move anyone's. */
+  private assertOwnStock(actor: StockActor, holderId: string, message: string) {
+    if (holderKind(actor.access) === 'SUPERVISOR' && holderId !== actor.id) {
+      throw new ForbiddenException(message);
+    }
   }
 
   private async actingSupervisor(actor: StockActor): Promise<Holder> {

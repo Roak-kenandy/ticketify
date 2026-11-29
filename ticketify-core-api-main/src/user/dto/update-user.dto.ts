@@ -2,11 +2,13 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsEmail,
   IsNotEmpty,
   IsOptional,
   IsString,
   Matches,
   MaxLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { PermissionOverrideDto } from 'src/auth/access/permission.dto';
@@ -20,6 +22,12 @@ export class UpdateUserDto {
   name?: string;
 
   @IsOptional()
+  @IsEmail()
+  @MaxLength(160)
+  email?: string;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== '')
   @IsString()
   @Matches(/^\+?[0-9 ]{6,20}$/, { message: 'Invalid phone number' })
   phone?: string;

@@ -46,7 +46,10 @@ describe('StockRequestService.alerts', () => {
       request({ id: 'req-2', status: 'CANCELLED', closed_by_user_id: 'store-1', closed_at: closedAt }),
     ]);
 
-    const result = await service.alerts({ id: 'sup-1', access: ACCESS.supervisor });
+    const result = await service.alerts({
+      id: 'sup-1',
+      access: { ...ACCESS.supervisor, store: false },
+    });
 
     const where = prisma.stockRequest.findMany.mock.calls[0][0].where;
     expect(where).toMatchObject({

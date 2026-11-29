@@ -59,9 +59,22 @@ const SERIAL_BADGE: Record<SerialUnitStatus, "info" | "success" | "secondary" | 
   FAULTY: "destructive",
 };
 
+function signedInUserId() {
+  if (typeof window === "undefined") return "";
+  try {
+    const user = JSON.parse(localStorage.getItem("user") || "null") as { id?: string } | null;
+    return user?.id ?? "";
+  } catch {
+    return "";
+  }
+}
+
 export default function TechnicianStockPage() {
   const [store, setStore] = React.useState(false);
   const [supervisor, setSupervisor] = React.useState(false);
+  const [me, setMe] = React.useState("");
+  const [roleReady, setRoleReady] = React.useState(false);
+  const [holdersLoaded, setHoldersLoaded] = React.useState(false);
   const [technicians, setTechnicians] = React.useState<StockTechnician[]>([]);
   const [technician, setTechnician] = React.useState("all");
   const [search, setSearch] = React.useState("");
@@ -88,19 +101,37 @@ export default function TechnicianStockPage() {
   const [pageSize, setPageSize] = React.useState(25);
 
   React.useEffect(() => {
-    setStore(AdminAuth.canManageStore());
-    setSupervisor(AdminAuth.isStockHolder());
+    const syncRole = () => {
+      setStore(AdminAuth.canManageStore());
+      setSupervisor(AdminAuth.isStockHolder());
+      setMe(signedInUserId());
+      setRoleReady(true);
+    };
+    syncRole();
+    window.addEventListener("ticketify-access", syncRole);
+    return () => window.removeEventListener("ticketify-access", syncRole);
+  }, []);
+
+  React.useEffect(() => {
     axiosInterceptorInstance
       .get<StockTechnician[]>("/inventory/stock/technicians")
       .then((response) => setTechnicians(response.data ?? []))
-      .catch(() => setTechnicians([]));
+      .catch(() => setTechnicians([]))
+      .finally(() => setHoldersLoaded(true));
   }, []);
 
-  const canSeeRequests = store || supervisor;
+  const selfIssue = store && supervisor;
+  const canSeeRequests = store && !supervisor;
+  const visibleHolders = React.useMemo(
+    () => (supervisor ? technicians.filter((holder) => holder.kind !== "SUPERVISOR" || holder.id === me) : technicians),
+    [technicians, supervisor, me],
+  );
+  const scopeIds =
+    supervisor && technician === "all" ? visibleHolders.map((holder) => holder.id).join(",") : technician === "all" ? undefined : technician;
   const kindOf = React.useMemo(() => new Map(technicians.map((holder) => [holder.id, holder.kind])), [technicians]);
 
   const logQuery = buildQuery({
-    technician_ids: technician === "all" ? undefined : technician,
+    technician_ids: scopeIds,
     search: appliedSearch,
     type: logKind,
     from,
@@ -108,9 +139,18 @@ export default function TechnicianStockPage() {
   });
 
   const load = React.useCallback(() => {
+    if (!roleReady || (supervisor && !holdersLoaded)) return;
+    if (supervisor && technician === "all" && !scopeIds) {
+      setSummary(null);
+      setMovements([]);
+      setSerials([]);
+      setLog([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(false);
-    const technicianIds = technician === "all" ? undefined : technician;
+    const technicianIds = scopeIds;
     const request =
       view === "requests"
         ? axiosInterceptorInstance
@@ -140,7 +180,7 @@ export default function TechnicianStockPage() {
                 )
                 .then((response) => setSerials(response.data ?? []));
     request.catch(() => setError(true)).finally(() => setLoading(false));
-  }, [view, technician, appliedSearch, serialStatus, logQuery]);
+  }, [view, technician, appliedSearch, serialStatus, logQuery, supervisor, scopeIds, roleReady, holdersLoaded]);
 
   React.useEffect(() => {
     load();
@@ -224,9 +264,34 @@ export default function TechnicianStockPage() {
     <>
       <PageHeader
         title="Stock"
-        description="The store issues stock to supervisors, and supervisors hand it to their technicians. Technicians can only record what they were handed; every ONT is tracked by serial number from the store to the customer."
+        description={
+          selfIssue
+            ? "Take items from the store for yourself, then hand them to your technicians. You only see your own stock and your technicians."
+            : store
+              ? "Issue stock from the store to a supervisor. They hand it to their technicians. Every ONT is tracked by serial number."
+              : "Request stock from the store, then hand it to your technicians."
+        }
         actions={
-          store ? (
+          selfIssue ? (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setDialog("return")}>
+                <PackageMinus className="h-4 w-4" />
+                Return to store
+              </Button>
+              <Button variant="outline" onClick={() => setHandover("takeback")}>
+                <PackageMinus className="h-4 w-4" />
+                Take back
+              </Button>
+              <Button variant="outline" onClick={() => setHandover("handout")}>
+                <ScanLine className="h-4 w-4" />
+                Hand out to technician
+              </Button>
+              <Button onClick={() => setDialog("issue")}>
+                <PackagePlus className="h-4 w-4" />
+                Issue to me
+              </Button>
+            </div>
+          ) : store ? (
             <div className="flex flex-wrap gap-2">
               <DesktopAlertsButton />
               <Button variant="outline" onClick={() => setDialog("return")}>
@@ -266,12 +331,12 @@ export default function TechnicianStockPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Everyone</SelectItem>
-              {technicians
+              {visibleHolders
                 .filter((holder) => view !== "requests" || holder.kind === "SUPERVISOR")
                 .map((holder) => (
                   <SelectItem key={holder.id} value={holder.id}>
-                    {holder.name}
-                    {holder.kind === "SUPERVISOR" ? " · Supervisor" : ""}
+                    {holder.id === me ? `${holder.name} · You` : holder.name}
+                    {holder.kind === "SUPERVISOR" && holder.id !== me ? " · Supervisor" : ""}
                   </SelectItem>
                 ))}
             </SelectContent>
@@ -445,7 +510,9 @@ export default function TechnicianStockPage() {
                 ? "Try another holder or search."
                 : view === "requests"
                   ? "Supervisors use Request stock on this page when they run low."
-                  : "Use Issue to supervisor to hand stock out of the store."
+                  : selfIssue
+                    ? "Use Issue to me to take stock from the store."
+                    : "Use Issue to supervisor to hand stock out of the store."
             }
           />
         ) : (
@@ -718,6 +785,7 @@ export default function TechnicianStockPage() {
       <IssueStockDialog
         open={dialog === "issue" || Boolean(fulfilling)}
         technicians={technicians}
+        toSelf={selfIssue && me ? { id: me, name: "you" } : null}
         defaultTechnician={defaultTechnician}
         request={fulfilling}
         onClose={() => {
@@ -728,6 +796,7 @@ export default function TechnicianStockPage() {
       />
       <ReturnStockDialog
         open={dialog === "return"}
+        toSelf={selfIssue && me ? me : null}
         technicians={technicians}
         defaultTechnician={defaultTechnician}
         onClose={() => setDialog(null)}

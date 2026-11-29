@@ -127,6 +127,20 @@ describe('TechnicianStockService', () => {
     ).rejects.toThrow(/serial number of every unit/);
   });
 
+  it('lets a supervisor take stock only for themselves', async () => {
+    const { service } = build();
+    await expect(
+      service.issue(supervisor, slip('sup-2', [{ item_id: 'cable', quantity: 1 }]) as never),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('lets a supervisor return only their own stock', async () => {
+    const { service } = build();
+    await expect(
+      service.returnStock(supervisor, slip('tech-1', [{ item_id: 'cable', quantity: 1, condition: 'GOOD' }]) as never),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('issues from the store to supervisors only', async () => {
     const { service } = build();
     await expect(

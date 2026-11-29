@@ -54,6 +54,126 @@ import { PageHeader } from "@/components/app/page-header";
 import { EmptyState } from "@/components/app/empty-state";
 import { passwordPolicyError } from "@/lib/password-policy";
 
+type Detail = {
+  icon: typeof Mail;
+  label: string;
+  value: string;
+  mono?: boolean;
+};
+
+function DetailItem({ item }: { item: Detail }) {
+  return (
+    <div className="flex gap-3">
+      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+        <item.icon className="h-4 w-4" />
+      </span>
+      <div className="min-w-0">
+        <dt className="text-xs font-medium text-muted-foreground">{item.label}</dt>
+        <dd
+          className={
+            item.mono ? "flex items-center gap-1 break-all font-mono text-xs" : "truncate text-sm font-medium"
+          }
+        >
+          {item.value}
+          {item.mono && item.value !== "—" && (
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(item.value);
+                toast.success("Copied");
+              }}
+              className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              aria-label={`Copy ${item.label}`}
+            >
+              <Copy className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </dd>
+      </div>
+    </div>
+  );
+}
+
+function ProfileFields({ user, onSaved }: { user: UserProfile; onSaved: () => Promise<void> }) {
+  const [name, setName] = React.useState(user.name ?? "");
+  const [email, setEmail] = React.useState(user.email);
+  const [phone, setPhone] = React.useState(user.phone ?? "");
+  const [saving, setSaving] = React.useState(false);
+
+  React.useEffect(() => {
+    setName(user.name ?? "");
+    setEmail(user.email);
+    setPhone(user.phone ?? "");
+  }, [user]);
+
+  const dirty =
+    name.trim() !== (user.name ?? "") ||
+    email.trim().toLowerCase() !== user.email.toLowerCase() ||
+    phone.trim() !== (user.phone ?? "");
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!name.trim()) {
+      toast.error("Enter a name");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      toast.error("Enter a valid email");
+      return;
+    }
+    if (phone.trim() && !/^\+?[0-9 ]{6,20}$/.test(phone.trim())) {
+      toast.error("Enter a valid phone number");
+      return;
+    }
+    setSaving(true);
+    try {
+      await AdminAPI.updateUser(user.id, {
+        name: name.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+      });
+      toast.success("Profile updated");
+      await onSaved();
+    } catch (err: unknown) {
+      const message = (err as { response?: { data?: { message?: unknown } } })?.response?.data?.message;
+      toast.error(Array.isArray(message) ? message.join(", ") : typeof message === "string" ? message : "Couldn't update the profile");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
+      <div className="space-y-1.5 sm:col-span-2">
+        <Label htmlFor="profile-name">Name</Label>
+        <Input id="profile-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="profile-email">Email</Label>
+        <Input
+          id="profile-email"
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          maxLength={160}
+        />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="profile-phone">Phone</Label>
+        <Input id="profile-phone" value={phone} onChange={(event) => setPhone(event.target.value)} maxLength={20} />
+      </div>
+      {dirty && (
+        <div className="flex justify-end sm:col-span-2">
+          <Button type="submit" disabled={saving}>
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            Save profile
+          </Button>
+        </div>
+      )}
+    </form>
+  );
+}
+
 function formatDateTime(value?: string) {
   if (!value) return "—";
   return new Date(value).toLocaleString(undefined, {
@@ -78,9 +198,14 @@ export default function UserProfilePage() {
   const [fullViewer, setFullViewer] = React.useState(false);
 
   React.useEffect(() => {
-    setCanEdit(can("users", "EDIT"));
-    setCanDeactivate(can("users", "DELETE"));
-    setFullViewer(isFullAccess());
+    const sync = () => {
+      setCanEdit(can("users", "EDIT"));
+      setCanDeactivate(can("users", "DELETE"));
+      setFullViewer(isFullAccess());
+    };
+    sync();
+    window.addEventListener("ticketify-access", sync);
+    return () => window.removeEventListener("ticketify-access", sync);
   }, []);
 
   const load = React.useCallback(async () => {
@@ -223,40 +348,24 @@ export default function UserProfilePage() {
           <CardHeader>
             <CardTitle>Details</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-6">
+            {canEdit && manageable ? (
+              <ProfileFields user={user} onSaved={load} />
+            ) : (
+              <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
+                {details
+                  .filter((item) => item.label === "Email" || item.label === "Phone")
+                  .map((item) => (
+                    <DetailItem key={item.label} item={item} />
+                  ))}
+              </dl>
+            )}
             <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
-              {details.map((item) => (
-                <div key={item.label} className="flex gap-3">
-                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                    <item.icon className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <dt className="text-xs font-medium text-muted-foreground">{item.label}</dt>
-                    <dd
-                      className={
-                        item.mono
-                          ? "flex items-center gap-1 break-all font-mono text-xs"
-                          : "truncate text-sm font-medium"
-                      }
-                    >
-                      {item.value}
-                      {item.mono && item.value !== "—" && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard?.writeText(item.value);
-                            toast.success("Copied");
-                          }}
-                          className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                          aria-label={`Copy ${item.label}`}
-                        >
-                          <Copy className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </dd>
-                  </div>
-                </div>
-              ))}
+              {details
+                .filter((item) => item.label !== "Email" && item.label !== "Phone")
+                .map((item) => (
+                  <DetailItem key={item.label} item={item} />
+                ))}
             </dl>
           </CardContent>
         </Card>
