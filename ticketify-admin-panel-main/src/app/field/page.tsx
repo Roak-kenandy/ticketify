@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCheck, MapPinOff, Moon, RefreshCw, Search, XCircle } from "lucide-react";
+import { CheckCheck, MapPin, MapPinOff, Moon, RefreshCw, Search, XCircle } from "lucide-react";
 import moment from "moment";
 import { useRouter } from "next/navigation";
 import React from "react";
@@ -18,7 +18,7 @@ import { useSession } from "@/lib/field/session";
 import { presenceFromUser } from "@/lib/field/ticket-meta";
 import { boardFromTickets, useStatusBoard } from "@/lib/field/status-board";
 import { useTickets } from "@/lib/field/tickets";
-import { isTrackingStale, lastHeardAt, useTrackingSetup } from "@/lib/field/tracking";
+import { isTrackingStale, lastHeardAt, stillSharingMessage, useTrackingSetup } from "@/lib/field/tracking";
 
 function matchesQuery(ticket: any, query: string) {
   if (!query) {
@@ -126,6 +126,14 @@ export default function DashboardPage() {
                 : "Your location is not being shared yet. Set up Traccar Client on this phone."
             }
             actionLabel="Set up"
+            onAction={() => router.push("/field/tracking")}
+          />
+        ) : tracking ? (
+          <InlineBanner
+            icon={MapPin}
+            tone="info"
+            message={stillSharingMessage(tracking)}
+            actionLabel="How to stop"
             onAction={() => router.push("/field/tracking")}
           />
         ) : null}

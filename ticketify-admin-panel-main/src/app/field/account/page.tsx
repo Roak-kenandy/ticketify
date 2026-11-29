@@ -62,7 +62,7 @@ export default function AccountPage() {
     ? "Share your location with dispatch using Traccar Client."
     : isTrackingStale(setup)
       ? "Not receiving your location. Tap to check the Traccar Client setup."
-      : "Receiving your location.";
+      : "Still on. Traccar Client is still sending your location. Tap to stop it.";
 
   return (
     <>

@@ -79,6 +79,14 @@ export function useTrackingSetup(pollMs = 30000) {
   return { setup, error, loading, reload: load, reset };
 }
 
+/** Shown while posts are still arriving, including after Service status was switched off. */
+export function stillSharingMessage(setup: TrackingSetup | null): string {
+  const charging = setup?.is_charging
+    ? " This phone is charging, so Android often keeps Traccar Client running."
+    : "";
+  return `Your location is still on. Traccar Client is still sending it to dispatch. Switching Service status off does not stop it while the Traccar notification is on the phone. Force-stop Traccar Client and wait until that notification is gone. This screen can keep saying your location is on for up to 15 minutes after the last send.${charging}`;
+}
+
 export function isTrackingStale(setup: TrackingSetup | null): boolean {
   const heard = lastHeardAt(setup);
   if (!heard) {
