@@ -606,6 +606,57 @@ describe('LiveIncaClient', () => {
       ]);
     });
 
+    it('adds another terminal node under an existing client', async () => {
+      const { transport, post } = chainTransport({
+        '/views/cities': cities,
+        '/views/streets': streets,
+        '/views/clients': [{ id: 58053, identity: 'A1234567', name: 'Roak (Zoneriya)' }],
+        '/fttx/terminal-nodes': [
+          { id: 55765, clientId: 58053, number: 9451335 },
+        ],
+      });
+      const result = await new LiveIncaClient(transport).createSubscriber(
+        subscriberInput({
+          client_identity: 'A1234567',
+          name: 'Roak Zoneriya (Second)',
+          same_client: true,
+        }),
+      );
+      expect(post.mock.calls.map((call) => call[0])).toEqual([
+        '/fttx/terminal-nodes',
+      ]);
+      expect(post).toHaveBeenCalledWith(
+        '/fttx/terminal-nodes',
+        expect.objectContaining({
+          clientId: '58053',
+          name: 'Roak Zoneriya (Second)',
+          number: '9451335',
+          cityId: '46',
+          streetId: '4213',
+          isFtth: true,
+        }),
+      );
+      expect(result.terminal_node_id).toBe('900');
+      expect(result.notes).toEqual([
+        'INCA client A1234567 found (Roak (Zoneriya))',
+        'Terminal Node 900 created under client A1234567',
+      ]);
+    });
+
+    it('refuses Same client when the ID is not in INCA', async () => {
+      const { transport, post } = chainTransport({
+        '/views/cities': cities,
+        '/views/streets': streets,
+        '/views/clients': [],
+      });
+      await expect(
+        new LiveIncaClient(transport).createSubscriber(
+          subscriberInput({ same_client: true }),
+        ),
+      ).rejects.toThrow('Choose New client');
+      expect(post).not.toHaveBeenCalled();
+    });
+
     it('creates the missing city, street, client and terminal node with INCA bodies', async () => {
       const { transport, post } = chainTransport({ '/views/cities': cities });
       const result = await new LiveIncaClient(transport).createSubscriber(

@@ -84,6 +84,8 @@ type Form = {
   tnClientName: string;
   /** INCA client lookup for tnIdentity; null until it has run. */
   tnClient: { identity: string; found: boolean; name: string | null } | null;
+  /** Add another terminal node under an ID that is already in INCA. */
+  sameClient: boolean;
   tnCityId: string | null;
   tnAddCity: boolean;
   tnNewCity: string;
@@ -454,6 +456,7 @@ function emptyForm(): Form {
     tnIdentity: "",
     tnClientName: "",
     tnClient: null,
+    sameClient: false,
     tnCityId: null,
     tnAddCity: false,
     tnNewCity: "",
@@ -499,6 +502,7 @@ function terminalNodePayload(form: Form) {
     client_name: (existing?.name || form.tnClientName).trim(),
     phone: optional(form.tnPhone),
     email: optional(form.tnEmail),
+    same_client: form.sameClient,
   };
 }
 
@@ -727,6 +731,10 @@ function validateTerminalNode(form: Form): FormErrors {
     errors.tnIdentity = "Enter the customer's ID card or passport number";
   } else if (form.tnClient?.identity !== identity) {
     errors.tnIdentity = "Checking INCA for this client…";
+  } else if (form.sameClient && !form.tnClient.found) {
+    errors.sameClient = "This ID is not in INCA. Choose New client to create it.";
+  } else if (!form.sameClient && form.tnClient.found) {
+    errors.sameClient = "This ID is already in INCA. Choose Same client to add another terminal node.";
   } else if (!form.tnClient.found && form.tnClientName.trim().length < 2) {
     errors.tnClientName = "Enter the client name for the new INCA client";
   }
@@ -1454,7 +1462,6 @@ function TerminalNodeSection({
   const onChangeRef = React.useRef(onChange);
   onChangeRef.current = onChange;
   const lookedUp = form.tnClient?.identity === identity;
-  const fromCrm = crmIdentity(ctx);
 
   React.useEffect(() => {
     if (!IDENTITY_PATTERN.test(identity) || lookedUp) {
@@ -1489,7 +1496,14 @@ function TerminalNodeSection({
   const lookup = lookingUp
     ? { icon: Loader2, spin: true, tone: "text-gray2", text: "Checking INCA…" }
     : client?.found
-      ? { icon: CheckCircle2, spin: false, tone: "text-success", text: `Existing INCA client: ${client.name || identity}` }
+      ? {
+          icon: CheckCircle2,
+          spin: false,
+          tone: "text-success",
+          text: form.sameClient
+            ? `A new terminal node will be added under ${client.name || identity}`
+            : `Existing INCA client: ${client.name || identity}`,
+        }
       : client
         ? { icon: PlusCircle, spin: false, tone: "text-info", text: "Not in INCA yet. A new client will be created." }
         : null;
@@ -1498,20 +1512,40 @@ function TerminalNodeSection({
   return (
     <FormSection step={step} title="Terminal node" subtitle="Created in INCA for this customer.">
       <FieldGroup title="Client">
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => onChange({ sameClient: false })}
+            className={cn(
+              "rounded-md border px-3 py-2 text-left text-sm",
+              !form.sameClient ? "border-primary bg-primary/5 font-medium text-primary" : "border-tertiary bg-white text-gray2",
+            )}
+          >
+            New client
+            <span className="mt-0.5 block text-xs font-normal text-gray2">Create this ID in INCA</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onChange({ sameClient: true })}
+            className={cn(
+              "rounded-md border px-3 py-2 text-left text-sm",
+              form.sameClient ? "border-primary bg-primary/5 font-medium text-primary" : "border-tertiary bg-white text-gray2",
+            )}
+          >
+            Same client
+            <span className="mt-0.5 block text-xs font-normal text-gray2">Add a terminal node under an existing ID</span>
+          </button>
+        </div>
+        {errors.sameClient ? <p className="-mt-1 text-xs text-error">{errors.sameClient}</p> : null}
         <Field
           label="ID card / passport number"
           error={lookingUp ? undefined : errors.tnIdentity}
-          hint={
-            fromCrm
-              ? "From the customer contact."
-              : "Not on the customer contact yet. For a Medianet ONT it is saved to CRM once provisioning succeeds."
-          }
+          hint="Filled from the customer contact. Change it when this account uses a different ID."
         >
           <input
-            className={cn(input("tnIdentity"), "font-mono uppercase", fromCrm && "cursor-not-allowed bg-surface")}
+            className={cn(input("tnIdentity"), "font-mono uppercase")}
             value={form.tnIdentity}
-            readOnly={!!fromCrm}
-            onChange={(event) => onChange({ tnIdentity: event.target.value })}
+            onChange={(event) => onChange({ tnIdentity: event.target.value, tnClient: null })}
             autoCapitalize="characters"
             autoCorrect="off"
             spellCheck={false}

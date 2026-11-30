@@ -74,6 +74,11 @@ export class TerminalNodeDto extends LocationDto {
   @IsEmail()
   @MaxLength(120)
   email?: string;
+
+  /** Another terminal node under an ID that is already in INCA. */
+  @IsOptional()
+  @IsBoolean()
+  same_client?: boolean;
 }
 
 export class StartProvisioningDto {

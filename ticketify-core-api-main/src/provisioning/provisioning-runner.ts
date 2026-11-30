@@ -174,10 +174,26 @@ export class ProvisioningRunner {
   ): Promise<RunOutcome> {
     const serial = required(input.ont_serial, 'ONT serial');
     await this.enter('VALIDATING');
+    const sameClient = input.terminal_node?.same_client === true;
     let existing = await this.inca.findSubscriber(
       input.client_identifier,
       'new_connection',
     );
+    if (!existing && sameClient && baseline?.terminal_node_id) {
+      const saved = await this.inca.getSubscriber(baseline.terminal_node_id);
+      const identity = input.terminal_node?.client_identity.trim().toUpperCase();
+      if (
+        saved &&
+        identity &&
+        saved.client_identifier.trim().toUpperCase() === identity &&
+        (saved.onu_serials.length === 0 || saved.onu_serials.includes(serial))
+      ) {
+        existing = saved;
+        await this.recorder.step(
+          `Terminal Node ${saved.terminal_node_id} from the previous attempt; reused`,
+        );
+      }
+    }
     const device = await this.inca.findDevice(serial);
     if (
       device?.terminal_node_id &&
@@ -203,7 +219,11 @@ export class ProvisioningRunner {
         `ONT ${serial} is already on this customer's Terminal Node ${bound.terminal_node_id}; resuming`,
       );
     }
-    if (existing && !existing.onu_serials.includes(serial)) {
+    if (
+      existing &&
+      !sameClient &&
+      !existing.onu_serials.includes(serial)
+    ) {
       this.fail(
         `This customer already has an INCA subscriber (Terminal Node ${existing.terminal_node_id}). Use ONT replacement or relocation instead.`,
       );
@@ -252,6 +272,13 @@ export class ProvisioningRunner {
             terminal_node_id: subscriber.terminal_node_id,
           },
         );
+      }
+      if (sameClient) {
+        await this.recorder.saveBaseline({
+          ...(baseline ?? {}),
+          terminal_node_id: subscriber.terminal_node_id,
+          pppoe_required: pppoe ? true : baseline?.pppoe_required,
+        });
       }
     }
     const nodeId = subscriber.terminal_node_id;

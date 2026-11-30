@@ -326,6 +326,10 @@ export class LiveIncaClient implements IncaClient {
     let client = await this.findClient(identity);
     if (client) {
       notes.push(`INCA client ${identity} found (${client.name || 'no name'})`);
+    } else if (node.same_client) {
+      throw new IncaRejectedError(
+        `Client ${identity} is not in INCA. Choose New client to create it.`,
+      );
     } else {
       const created = await this.transport.post(
         '/clients',
@@ -346,12 +350,15 @@ export class LiveIncaClient implements IncaClient {
       notes.push(`INCA client ${identity} created`);
     }
 
-    let nodeId = existingTerminalNodeId(
-      await this.transport.get(
-        '/fttx/terminal-nodes',
-        terminalNodeFilter(client.id, number),
-      ),
-    );
+    // Same client always adds a node, even when this house number already has one.
+    let nodeId = node.same_client
+      ? null
+      : existingTerminalNodeId(
+          await this.transport.get(
+            '/fttx/terminal-nodes',
+            terminalNodeFilter(client.id, number),
+          ),
+        );
     if (nodeId) {
       notes.push(
         `Terminal Node ${nodeId} already exists for this client; reused`,
@@ -377,7 +384,9 @@ export class LiveIncaClient implements IncaClient {
           'INCA did not return the new Terminal Node',
         );
       notes.push(
-        `Terminal Node ${nodeId} created (${street.label} ${number}, ${city.label})`,
+        node.same_client
+          ? `Terminal Node ${nodeId} created under client ${identity}`
+          : `Terminal Node ${nodeId} created (${street.label} ${number}, ${city.label})`,
       );
     }
 

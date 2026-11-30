@@ -166,6 +166,8 @@ export type IncaTerminalNodeInput = {
   new_street: string | null;
   phone: string | null;
   email: string | null;
+  /** Add another terminal node under this ID. The client must already exist. */
+  same_client?: boolean;
 };
 
 export type IncaClientRecord = { id: string; identity: string; name: string };

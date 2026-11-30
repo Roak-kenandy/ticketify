@@ -433,20 +433,6 @@ export class ProvisioningService implements OnModuleInit {
       );
     }
     const input = this.buildInput(snapshot, dto, await this.offeredChoices());
-    if (input.terminal_node && snapshot.source !== 'OOREDOO') {
-      const crmIdentity = await this.contactSync.identity(
-        snapshot.contact_id ?? null,
-      );
-      if (
-        crmIdentity &&
-        /^[A-Za-z0-9-]{3,30}$/.test(crmIdentity) &&
-        crmIdentity.toUpperCase() !== input.terminal_node.client_identity
-      ) {
-        throw new BadRequestException(
-          `The ID card / passport number must match the CRM contact (${crmIdentity}).`,
-        );
-      }
-    }
     const installsOnt =
       dto.action === 'NEW_CONNECTION' ||
       dto.action === 'ONT_REPLACEMENT' ||
@@ -1031,6 +1017,7 @@ export class ProvisioningService implements OnModuleInit {
       client_name: node.client_name.trim(),
       phone: text(node.phone),
       email: text(node.email),
+      same_client: node.same_client === true,
     };
   }
 
