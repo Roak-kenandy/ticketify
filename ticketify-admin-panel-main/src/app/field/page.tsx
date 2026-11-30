@@ -128,9 +128,11 @@ export default function DashboardPage() {
           <InlineBanner
             icon={MapPinOff}
             message={
-              lastHeardAt(tracking)
-                ? `No location received since ${moment(lastHeardAt(tracking)).format("h:mm A, DD MMM")}. Open the tracker and make sure it is still on.`
-                : "Your location is not being shared yet. Set up tracking on this phone."
+              typeof tracking.is_moving === "boolean" && tracking.sharing !== false && lastHeardAt(tracking)
+                ? `No Wi-Fi or mobile data since ${moment(lastHeardAt(tracking)).format("h:mm A")}. The tracker is still on. A point is sent when a connection returns.`
+                : lastHeardAt(tracking)
+                  ? `No location received since ${moment(lastHeardAt(tracking)).format("h:mm A, DD MMM")}. Open the tracker and make sure it is still on.`
+                  : "Your location is not being shared yet. Set up tracking on this phone."
             }
             actionLabel="Set up"
             onAction={() => router.push("/field/tracking")}

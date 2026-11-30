@@ -35,6 +35,7 @@ export type TrackingSetup = {
 export const TRACKING_RULES = {
   movingSilenceMs: 3 * 60 * 1000,
   stationarySilenceMs: 15 * 60 * 1000,
+  connectionSilenceMs: 60 * 1000,
 };
 
 /** Newest proof that the phone is reporting. */
@@ -90,6 +91,9 @@ export function isTrackingStale(setup: TrackingSetup | null): boolean {
     return true;
   }
   const silence = Date.now() - Date.parse(heard);
+  if (typeof setup?.is_moving === "boolean" && silence > TRACKING_RULES.connectionSilenceMs) {
+    return true;
+  }
   const limit = setup?.is_moving === true ? TRACKING_RULES.movingSilenceMs : TRACKING_RULES.stationarySilenceMs;
   return silence > limit;
 }

@@ -33,12 +33,14 @@ export type TrackingState = {
 };
 
 /**
- * mPro Location Tracker sends about every 15 s. A moving phone is judged against a short silence;
- * a still phone is allowed longer before dispatch treats the signal as gone.
+ * mPro Location Tracker sends about every 15 s, moving or still. A minute without a post means the
+ * phone is not reaching the server. Older clients that never report motion keep the longer silence.
  */
 export const TRACKING_RULES = {
   movingSilenceMs: 3 * 60 * 1000,
   stationarySilenceMs: 15 * 60 * 1000,
+  /** A few missed 15 s posts: Wi-Fi and mobile data are both gone, or the phone is off the network. */
+  connectionSilenceMs: 60 * 1000,
   lowBatteryPercent: 20,
 };
 
@@ -47,6 +49,7 @@ export type TrackingSignal =
   | { kind: "moving"; heardAt: number }
   | { kind: "stopped"; heardAt: number; since: number | null }
   | { kind: "no_signal"; heardAt: number | null }
+  | { kind: "no_connection"; heardAt: number }
   | { kind: "sharing_off"; heardAt: number | null };
 
 function toMs(value?: string | null): number {
@@ -71,6 +74,10 @@ export function trackingSignal(
   }
   const heardAt = Math.max(...heard);
   const silence = now - heardAt;
+  // mPro sends is_moving on every post. Silence past a minute is a missing connection, not a parked technician.
+  if (typeof device?.is_moving === "boolean" && silence > TRACKING_RULES.connectionSilenceMs) {
+    return { kind: "no_connection", heardAt };
+  }
   const stationary = device?.is_moving === false;
   if (silence <= TRACKING_RULES.movingSilenceMs) {
     return stationary
@@ -98,6 +105,8 @@ export function describeSignal(signal: TrackingSignal): string | null {
       return signal.heardAt
         ? `No location signal · last seen ${moment(signal.heardAt).fromNow()}`
         : "No location signal";
+    case "no_connection":
+      return `No Wi-Fi or mobile data · last update ${moment(signal.heardAt).format("h:mm A")}`;
     case "sharing_off":
       return signal.heardAt
         ? `Location sharing off · ${moment(signal.heardAt).fromNow()}`
@@ -108,7 +117,7 @@ export function describeSignal(signal: TrackingSignal): string | null {
 }
 
 export function isSignalStale(signal: TrackingSignal): boolean {
-  return signal.kind === "no_signal" || signal.kind === "sharing_off";
+  return signal.kind === "no_signal" || signal.kind === "sharing_off" || signal.kind === "no_connection";
 }
 
 export function isLowBattery(device: TrackingState | null | undefined): boolean {

@@ -227,9 +227,11 @@ export function TechnicianDetailsPanel({
                   <div>
                     <p className="font-medium text-warning">{signalText}</p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      {ui.label}, but the phone has stopped checking in
-                      {device?.is_moving === true ? " while moving" : ""}. mPro Location Tracker may be switched off,
-                      closed by battery saving, the battery may be flat, or the phone may have no data.
+                      {signal.kind === "no_connection"
+                        ? `${ui.label}. mPro Location Tracker is still on. This phone has no Wi-Fi or mobile data, so a new point cannot reach dispatch. It shows again when a connection returns.`
+                        : `${ui.label}, but the phone has stopped checking in${
+                            device?.is_moving === true ? " while moving" : ""
+                          }. mPro Location Tracker may be switched off, closed by battery saving, or the battery may be flat.`}
                     </p>
                   </div>
                 </div>
