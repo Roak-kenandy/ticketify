@@ -218,6 +218,7 @@ export class ProvisioningRunner {
 
     await this.enter('APPLYING_CONFIG');
     let subscriber = existing;
+    let reusedExistingNode = false;
     if (subscriber) {
       await this.recorder.step(
         `Subscriber already exists on Terminal Node ${subscriber.terminal_node_id}; reused`,
@@ -236,6 +237,9 @@ export class ProvisioningRunner {
         terminal_node: input.terminal_node ?? null,
       });
       subscriber = created;
+      reusedExistingNode = (notes ?? []).some((note) =>
+        note.includes('already exists'),
+      );
       for (const note of notes ?? []) {
         await this.recorder.step(note, {
           terminal_node_id: subscriber.terminal_node_id,
@@ -251,10 +255,18 @@ export class ProvisioningRunner {
       }
     }
     const nodeId = subscriber.terminal_node_id;
+    // A reused node is returned with no ONU list, so read the live one before adding.
+    const attached = reusedExistingNode
+      ? (await this.mustGetSubscriber(nodeId)).onu_serials
+      : subscriber.onu_serials;
     // Before the ONU: INCA builds the ONT's WAN configuration from the node's PPPoE.
     if (pppoe) await this.ensurePppoe(nodeId, pppoe);
-    if (subscriber.onu_serials.includes(serial)) {
+    if (attached.includes(serial)) {
       await this.recorder.step(`ONU ${serial} already attached; skipped`);
+    } else if (attached.length > 0) {
+      this.fail(
+        `Terminal Node ${nodeId} already has an ONU (${attached.join(', ')}). Use ONT replacement instead of a new connection.`,
+      );
     } else {
       await this.inca.addOnu(nodeId, serial);
       await this.recorder.step(
@@ -1183,8 +1195,9 @@ export class ProvisioningRunner {
   }
 
   /**
-   * PPPoE is only compared when the node had it (INCA nodes without Radius have none) and
-   * this run did not set it on purpose.
+   * PPPoE is only compared when the node had it and this run did not set it on purpose.
+   * The username must still be there. The session-active flag stays off through Terminated
+   * and Connected until the ONT is online, so it is not a reason to fail before optical info.
    */
   private assertRetained(
     live: IncaSubscriber,
@@ -1194,7 +1207,7 @@ export class ProvisioningRunner {
     if (
       !pppoeSet &&
       base.pppoe_username &&
-      (live.pppoe_username !== base.pppoe_username || !live.pppoe_enabled)
+      live.pppoe_username !== base.pppoe_username
     ) {
       this.fail('PPPoE/Radius configuration was not retained.');
     }
