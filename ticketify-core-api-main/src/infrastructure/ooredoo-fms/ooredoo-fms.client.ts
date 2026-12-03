@@ -6,6 +6,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { undoublePersonName } from './person-name';
 import {
   FmsAddressCard,
   FmsAddressForm,
@@ -1380,7 +1381,10 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
       assignee_email: this.assigneeEmail(html),
       account_number: field('Account Number'),
       serial_number: field('Serial Number'),
-      customer_name: customer.name || installation.name || field('Name'),
+      customer_name:
+        undoublePersonName(
+          customer.name || installation.name || field('Name'),
+        ) || null,
       customer_contact:
         customer.contact ||
         field('Customer Contact') ||
@@ -1515,7 +1519,7 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
     const read = (label: string) =>
       block ? this.labeledValue(block, label) : null;
     return {
-      name: read('Name'),
+      name: undoublePersonName(read('Name')) || null,
       national_id: read('National ID / PP'),
       contact: read('Contact'),
       address: read('Address'),

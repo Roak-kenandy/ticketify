@@ -4,6 +4,7 @@ import {
   OoredooFmsClient,
   signFmsComment,
 } from './ooredoo-fms.client';
+import { undoublePersonName } from './person-name';
 import { FMS_TICKET_STATUS, FMS_MEDIANET_QUEUES } from './ooredoo-fms.types';
 
 describe('Ooredoo FMS constants', () => {
@@ -99,6 +100,32 @@ describe('FMS customer and installation addresses', () => {
       contact: null,
     });
     expect(detail.address_line_1).toBe('MA. GOOD HEART');
+  });
+
+  it('keeps one copy when FMS joins the same name onto itself', () => {
+    const html = `
+      <h6>Customer Details</h6>
+      <div><p>Name</p></div><div><p>Ali Hossain Ali Hossain</p></div>
+      <h6>Customer Installation Address</h6>
+      <div><p>Name</p></div><div><p>Ali Hossain Ali Hossain</p></div>
+    `;
+    const detail = (
+      client as unknown as {
+        parseTicketDetail(id: string, html: string): {
+          customer_name: string;
+          customer: { name: string | null };
+          installation: { name: string | null };
+        };
+      }
+    ).parseTicketDetail('177950', html);
+    expect(detail.customer_name).toBe('Ali Hossain');
+    expect(detail.customer.name).toBe('Ali Hossain');
+    expect(detail.installation.name).toBe('Ali Hossain');
+    expect(undoublePersonName('Naufal Saeed')).toBe('Naufal Saeed');
+    expect(undoublePersonName('Ali Ali')).toBe('Ali Ali');
+    expect(undoublePersonName('IMRAN KHALEEL IMRAN KHALEEL')).toBe(
+      'IMRAN KHALEEL',
+    );
   });
 });
 

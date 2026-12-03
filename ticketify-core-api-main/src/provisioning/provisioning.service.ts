@@ -37,6 +37,7 @@ import {
   TicketSnapshotService,
 } from 'src/inventory/ticket-snapshot.service';
 import { normalizeSerial } from 'src/inventory/ticket-inventory.service';
+import { undoublePersonName } from 'src/infrastructure/ooredoo-fms/person-name';
 import { TechnicianStockService } from 'src/inventory/technician-stock.service';
 import {
   LocationDto,
@@ -1023,9 +1024,9 @@ export class ProvisioningService implements OnModuleInit {
     const text = (value?: string) => value?.trim() || null;
     return {
       ...this.locationInput(node),
-      name: node.name.trim(),
+      name: undoublePersonName(node.name),
       client_identity: node.client_identity.trim().toUpperCase(),
-      client_name: node.client_name.trim(),
+      client_name: undoublePersonName(node.client_name),
       phone: text(node.phone),
       email: text(node.email),
       same_client: node.same_client === true,
