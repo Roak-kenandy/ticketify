@@ -36,6 +36,18 @@ export function isFmsTicketId(id: string): boolean {
   return /^[0-9]{3,12}$/.test(String(id ?? '').trim());
 }
 
+/** One FMS address card: customer record, or where the service is installed. */
+export type FmsAddressCard = {
+  name: string | null;
+  national_id: string | null;
+  contact: string | null;
+  address: string | null;
+  address_2: string | null;
+  zip: string | null;
+  atoll: string | null;
+  street: string | null;
+};
+
 export type FmsTicketAttachment = {
   id: string;
   user: string | null;
@@ -56,6 +68,10 @@ export type FmsTicketDetail = FmsTicketSummary & {
   description: string | null;
   customer_contact: string | null;
   salesforce_id: string | null;
+  /** FMS "Customer Details" card. */
+  customer: FmsAddressCard;
+  /** FMS "Customer Installation Address" card. */
+  installation: FmsAddressCard;
   /** From FMS "Customer Installation Address". */
   address_line_1: string | null;
   address_line_2: string | null;

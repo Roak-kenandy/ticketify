@@ -658,7 +658,27 @@ export default function TicketDetailsPage() {
                     href={dialablePhone ? `tel:${dialablePhone}` : undefined}
                   />
                   <InfoRow icon={Barcode} label="Customer code" value={data?.contact?.code} />
-                  {isOoredoo && data?.fms?.can_edit_address ? (
+                  {isOoredoo && (data?.fms?.customer || data?.fms?.installation) ? (
+                    <>
+                      <FmsPlace title="Customer details" place={data?.fms?.customer} kind="customer" />
+                      <FmsPlace
+                        title="Installation address"
+                        place={data?.fms?.installation}
+                        kind="installation"
+                        action={
+                          data?.fms?.can_edit_address ? (
+                            <button
+                              type="button"
+                              onClick={() => setModal("fms-address")}
+                              className="shrink-0 text-[13px] font-semibold text-primary"
+                            >
+                              Change
+                            </button>
+                          ) : null
+                        }
+                      />
+                    </>
+                  ) : isOoredoo && data?.fms?.can_edit_address ? (
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 flex-1 items-center gap-3">
                         <MapPin className="h-[18px] w-[18px] shrink-0 text-gray2" />
@@ -1028,6 +1048,53 @@ function FmsChangeRow({
       <button type="button" onClick={onChange} className="shrink-0 text-[13px] font-semibold text-primary">
         Change
       </button>
+    </div>
+  );
+}
+
+function FmsPlace({
+  title,
+  place,
+  kind,
+  action,
+}: {
+  title: string;
+  place?: {
+    name?: string | null;
+    national_id?: string | null;
+    contact?: string | null;
+    address?: string | null;
+    address_2?: string | null;
+    zip?: string | null;
+    atoll?: string | null;
+    street?: string | null;
+  } | null;
+  kind: "customer" | "installation";
+  action?: React.ReactNode;
+}) {
+  const text = (value?: string | null) => value?.trim() || "—";
+  const dial = place?.contact?.replace(/[^\d+]/g, "") || "";
+  return (
+    <div className="mt-1 flex flex-col gap-2 border-t border-borderlight pt-2">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[13px] font-semibold text-ink">{title}</span>
+        {action}
+      </div>
+      <InfoRow icon={User} label="Name" value={text(place?.name)} />
+      {kind === "customer" ? (
+        <InfoRow icon={Barcode} label="National ID / PP" value={text(place?.national_id)} />
+      ) : null}
+      <InfoRow
+        icon={Phone}
+        label="Contact"
+        value={text(place?.contact)}
+        href={dial ? `tel:${dial}` : undefined}
+      />
+      <InfoRow icon={MapPin} label="Address" value={text(place?.address)} />
+      <InfoRow icon={MapPin} label="Address 2" value={text(place?.address_2)} />
+      {kind === "customer" ? <InfoRow icon={MapPin} label="Zip" value={text(place?.zip)} /> : null}
+      <InfoRow icon={MapPin} label="Atoll" value={text(place?.atoll)} />
+      <InfoRow icon={MapPin} label="Street" value={text(place?.street)} />
     </div>
   );
 }

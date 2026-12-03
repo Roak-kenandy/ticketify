@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  FmsAddressCard,
   FmsAddressForm,
   FmsAssignUserOption,
   FmsSelectOption,
@@ -40,6 +41,30 @@ const LIST_STALE_MS = 10 * 60_000;
 const LIST_PREFETCH_MS = 90_000;
 /** DataTables page size for /tickets/tickets_assigned/data. */
 const LIST_PAGE_SIZE = 100;
+
+/** Puts the mPro login on an FMS note. The comment form has no author field of its own. */
+export function signFmsComment(comment: string, email?: string | null): string {
+  const who = email?.trim().toLowerCase();
+  const text = comment.trim();
+  if (!who || !text || text.toLowerCase().startsWith(who)) return text;
+  return `${who}: ${text}`;
+}
+
+/** When FMS stamps the shared login, the mPro email at the start of the note is the author. */
+export function fmsCommentAuthor(
+  user: string | null | undefined,
+  comment: string,
+  integrationEmail: string,
+): string | null {
+  const written = comment.match(/^(\S+@\S+?):/);
+  if (
+    written &&
+    user?.trim().toLowerCase() === integrationEmail.trim().toLowerCase()
+  ) {
+    return written[1].toLowerCase();
+  }
+  return user?.trim() || null;
+}
 
 @Injectable()
 export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
@@ -102,6 +127,23 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
 
   enabled(): boolean {
     return this.config.get('OOREDOO_FMS_ENABLED') === 'true';
+  }
+
+  /** FMS user id for an mPro login, when that email is on the Assign-to-User list. */
+  private async fmsUserIdForEmail(
+    email?: string | null,
+  ): Promise<string | null> {
+    const wanted = email?.trim().toLowerCase();
+    if (!wanted || wanted === this.integrationEmail()) return null;
+    try {
+      const people = await this.listDirectoryAssignees();
+      return (
+        people.find((person) => person.email?.toLowerCase() === wanted)?.id ??
+        null
+      );
+    } catch {
+      return null;
+    }
   }
 
   /** Shared integration login email (tech2) — like CRM_API_KEY, not a person. */
@@ -673,15 +715,22 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async addComment(ticketId: string, comment: string): Promise<void> {
+  async addComment(
+    ticketId: string,
+    comment: string,
+    authorEmail?: string | null,
+  ): Promise<void> {
     await this.ensureSession();
     const token = await this.csrfForTicket(ticketId);
+    const author = await this.fmsUserIdForEmail(authorEmail);
     const body = new URLSearchParams({
       _token: token,
       ticket_id: ticketId,
-      comment,
+      comment: signFmsComment(comment, authorEmail),
       comment_type: 'internal',
     });
+    // comment_info has no user field. FMS otherwise stamps the shared login.
+    if (author) body.set('user_id', author);
     const res = await this.request('POST', '/tickets/comment_info', {
       body,
       form: true,
@@ -1031,13 +1080,14 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
       originalname?: string;
     },
     comment: string,
+    authorEmail?: string | null,
   ): Promise<void> {
     await this.ensureSession();
     const token = await this.csrfForTicket(ticketId);
     const form = new FormData();
     form.append('_token', token);
     form.append('ticket_id', ticketId);
-    form.append('comment', comment);
+    form.append('comment', signFmsComment(comment, authorEmail));
     form.append('comment_type', 'internal');
     const blob = new Blob([new Uint8Array(file.buffer)], {
       type: file.mimetype || 'application/octet-stream',
@@ -1298,9 +1348,8 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
 
   private parseTicketDetail(ticketId: string, html: string): FmsTicketDetail {
     const field = (label: string) => this.labeledValue(html, label);
-    const install = this.installationAddressBlock(html);
-    const installField = (label: string) =>
-      install ? this.labeledValue(install, label) : null;
+    const customer = this.addressCard(this.customerDetailsBlock(html));
+    const installation = this.addressCard(this.installationAddressBlock(html));
     const comments: FmsTicketDetail['comments'] = [];
     const commentBlock = html.match(
       /id=["']internalcommentlink1["'][\s\S]*?<\/tbody>/i,
@@ -1331,19 +1380,22 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
       assignee_email: this.assigneeEmail(html),
       account_number: field('Account Number'),
       serial_number: field('Serial Number'),
-      customer_name: installField('Name') || field('Name'),
+      customer_name: customer.name || installation.name || field('Name'),
       customer_contact:
+        customer.contact ||
         field('Customer Contact') ||
-        installField('Contact') ||
+        installation.contact ||
         field('Contact'),
       salesforce_id: field('Salesforce Ticket ID'),
       description:
         field('Description') || this.namedControl(html, 'problem_description'),
       created_at: field('Ticket Creation Date'),
-      address_line_1: installField('Address'),
-      address_line_2: installField('Address 2'),
-      street: installField('Street'),
-      atoll: installField('Atoll') || installField('Island'),
+      customer,
+      installation,
+      address_line_1: installation.address,
+      address_line_2: installation.address_2,
+      street: installation.street,
+      atoll: installation.atoll,
       comments,
       attachments: this.parseAttachments(html),
     };
@@ -1457,6 +1509,29 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
         ? countries
         : [{ id: '130', label: 'Maldives' }],
     };
+  }
+
+  private addressCard(block: string | null): FmsAddressCard {
+    const read = (label: string) =>
+      block ? this.labeledValue(block, label) : null;
+    return {
+      name: read('Name'),
+      national_id: read('National ID / PP'),
+      contact: read('Contact'),
+      address: read('Address'),
+      address_2: read('Address 2'),
+      zip: read('Zip'),
+      atoll: read('Atoll') || read('Island'),
+      street: read('Street'),
+    };
+  }
+
+  /** The account holder's card, before the installation card. */
+  private customerDetailsBlock(html: string): string | null {
+    const match = html.match(
+      /Customer Details[\s\S]*?(?=Customer Installation Address|Installation Address Details|Ticket Details)/i,
+    );
+    return match?.[0] ?? null;
   }
 
   /** Prefer the read-only "Customer Installation Address" card over editable forms. */

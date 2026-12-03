@@ -10,7 +10,11 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { UserAccess } from 'src/auth/access/access';
 import { PrismaService } from 'src/infrastructure/config/prisma/prisma.service';
-import { OoredooFmsClient } from 'src/infrastructure/ooredoo-fms/ooredoo-fms.client';
+import {
+  fmsCommentAuthor,
+  OoredooFmsClient,
+  signFmsComment,
+} from 'src/infrastructure/ooredoo-fms/ooredoo-fms.client';
 import {
   FmsTicketDetail,
   FmsTicketSummary,
@@ -207,14 +211,18 @@ export class OoredooTicketsService {
         id: `fms-${index}`,
         text: item.comment?.trim() ?? '',
         at: item.at || null,
-        author: item.user || null,
+        author: fmsCommentAuthor(
+          item.user,
+          item.comment?.trim() ?? '',
+          this.fms.integrationEmail(),
+        ),
       })),
     };
   }
 
   async addNote(ticketId: string, note: string, actor: OoredooActor) {
     this.assertFmsId(ticketId);
-    await this.fms.addComment(ticketId, note);
+    await this.fms.addComment(ticketId, note, actor.email);
     return this.getDetail(ticketId, {
       ...actor,
     });
@@ -261,7 +269,11 @@ export class OoredooTicketsService {
     if (!/^\d+$/.test(priorityId)) {
       throw new BadRequestException('Invalid priority');
     }
-    await this.fms.setPriority(ticketId, priorityId, comment.trim());
+    await this.fms.setPriority(
+      ticketId,
+      priorityId,
+      signFmsComment(comment, actor.email),
+    );
     return this.getDetail(ticketId, actor);
   }
 
@@ -284,7 +296,7 @@ export class OoredooTicketsService {
       ticketId,
       Number(statusId),
       subComment.trim(),
-      comment.trim(),
+      signFmsComment(comment, actor.email),
     );
     return this.getDetail(ticketId, actor);
   }
@@ -305,7 +317,7 @@ export class OoredooTicketsService {
       ticketId,
       queueId,
       queueSubcatId,
-      comment.trim(),
+      signFmsComment(comment, actor.email),
     );
     return this.getDetail(ticketId, actor);
   }
@@ -326,7 +338,7 @@ export class OoredooTicketsService {
       ticketId,
       categoryId,
       subCategoryId,
-      comment.trim(),
+      signFmsComment(comment, actor.email),
     );
     return this.getDetail(ticketId, actor);
   }
@@ -364,7 +376,7 @@ export class OoredooTicketsService {
       ticketId,
       Number(statusId),
       closingSubComment.trim(),
-      comment.trim(),
+      signFmsComment(comment, actor.email),
     );
     return this.getDetail(ticketId, actor);
   }
@@ -402,6 +414,7 @@ export class OoredooTicketsService {
         originalname: file.originalname,
       },
       description.trim(),
+      actor.email,
     );
     const refreshed = await this.getDetail(ticketId, actor);
     return {
@@ -882,6 +895,7 @@ export class OoredooTicketsService {
         id: ticket.account_number ?? ticket.id,
         name: ticket.customer_name,
         person_name: { full_name: ticket.customer_name },
+        national_id: ticket.customer.national_id,
         phone: { number: ticket.customer_contact },
         addresses: [
           {
@@ -940,6 +954,8 @@ export class OoredooTicketsService {
         address_line_2: ticket.address_line_2,
         street: ticket.street,
         atoll: ticket.atoll,
+        customer: ticket.customer,
+        installation: ticket.installation,
         can_edit_address: relocation,
       },
     };

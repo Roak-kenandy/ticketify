@@ -60,7 +60,12 @@ import { CrmContactSyncService } from './crm-contact-sync.service';
 import { TicketSystemNotesService } from 'src/infrastructure/ticket-notes/ticket-system-notes.service';
 import { UserAccess } from 'src/auth/access/access';
 
-type Actor = { id: string; crm_user_id?: string; access?: UserAccess };
+type Actor = {
+  id: string;
+  email?: string | null;
+  crm_user_id?: string;
+  access?: UserAccess;
+};
 
 const IN_FLIGHT: ProvisioningStatus[] = [
   'VALIDATING',
@@ -649,6 +654,7 @@ export class ProvisioningService implements OnModuleInit {
           ? 'Customer service confirmed working.'
           : 'Customer service not confirmed.',
       ].join(' '),
+      actor.email,
     );
     return this.view(txn.id);
   }
@@ -908,6 +914,10 @@ export class ProvisioningService implements OnModuleInit {
           result: outcome.result,
         },
       });
+      const technician = await this.prisma.user.findUnique({
+        where: { id: txn.technician_user_id },
+        select: { email: true },
+      });
       this.ticketNotes.postLater(
         txn.crm_ticket_id,
         this.buildProvisioningSucceededNote(
@@ -918,6 +928,7 @@ export class ProvisioningService implements OnModuleInit {
               : null),
           outcome.result,
         ),
+        technician?.email,
       );
       await this.syncContact(txn, input, outcome.result, recorder.step);
     } catch (error) {

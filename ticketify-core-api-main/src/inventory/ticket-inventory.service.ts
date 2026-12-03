@@ -28,6 +28,7 @@ export { normalizeSerial } from './serial';
 export type InventoryActor = {
   id: string;
   name?: string | null;
+  email?: string | null;
   crm_user_id?: string;
   access?: UserAccess;
 };
@@ -292,6 +293,7 @@ export class TicketInventoryService {
     this.ticketNotes.postLater(
       crmTicketId,
       this.buildInventoryNote(dto.declaration, prepared, actor),
+      actor.email,
     );
 
     return this.view(crmTicketId, actor);

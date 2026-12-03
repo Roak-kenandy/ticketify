@@ -1,5 +1,9 @@
 import { ConfigService } from '@nestjs/config';
-import { OoredooFmsClient } from './ooredoo-fms.client';
+import {
+  fmsCommentAuthor,
+  OoredooFmsClient,
+  signFmsComment,
+} from './ooredoo-fms.client';
 import { FMS_TICKET_STATUS, FMS_MEDIANET_QUEUES } from './ooredoo-fms.types';
 
 describe('Ooredoo FMS constants', () => {
@@ -22,6 +26,79 @@ describe('Ooredoo FMS constants', () => {
     expect(FMS_MEDIANET_QUEUES.find((q) => q.name === 'S_Feydhoo_MN')?.id).toBe(
       186,
     );
+  });
+});
+
+describe('FMS comment author', () => {
+  it('puts the mPro login on the note and reads it back when FMS stamps the integration account', () => {
+    expect(signFmsComment('Ont install.', 'M.Farish@medianet.com.mv')).toBe(
+      'm.farish@medianet.com.mv: Ont install.',
+    );
+    expect(
+      signFmsComment(
+        'm.farish@medianet.com.mv: Ont install.',
+        'm.farish@medianet.com.mv',
+      ),
+    ).toBe('m.farish@medianet.com.mv: Ont install.');
+    expect(
+      fmsCommentAuthor(
+        'tech2@medianet.com.mv',
+        'm.farish@medianet.com.mv: Ont install.',
+        'tech2@medianet.com.mv',
+      ),
+    ).toBe('m.farish@medianet.com.mv');
+  });
+});
+
+describe('FMS customer and installation addresses', () => {
+  const client = new OoredooFmsClient(
+    new ConfigService({ OOREDOO_FMS_ENABLED: 'false' }),
+  );
+
+  it('keeps the customer card separate from the installation card', () => {
+    const html = `
+      <h6>Customer Details</h6>
+      <div class="row"><div><p>Name</p></div><div><p>IMRAN KHALEEL</p></div></div>
+      <div class="row"><div><p>National ID / PP</p></div><div><p>A319081</p></div></div>
+      <div class="row"><div><p>Contact</p></div><div><p>9607981255</p></div></div>
+      <div class="row"><div><p>Address</p></div><div><p>-</p></div></div>
+      <div class="row"><div><p>Address 2</p></div><div><p>MA. GOOD HEART</p></div></div>
+      <div class="row"><div><p>Zip</p></div><div><p>-</p></div></div>
+      <div class="row"><div><p>Atoll</p></div><div><p>K.</p></div></div>
+      <div class="row"><div><p>Street</p></div><div><p>-</p></div></div>
+      <h6>Customer Installation Address</h6>
+      <div class="row"><div><p>Name</p></div><div><p>IMRAN KHALEEL</p></div></div>
+      <div class="row"><div><p>Contact</p></div><div><p>-</p></div></div>
+      <div class="row"><div><p>Address</p></div><div><p>MA. GOOD HEART</p></div></div>
+      <div class="row"><div><p>Address 2</p></div><div><p>MA. GOOD HEART</p></div></div>
+      <div class="row"><div><p>Street</p></div><div><p>Gul aalaa goalhi</p></div></div>
+      <div class="row"><div><p>Atoll</p></div><div><p>K.</p></div></div>
+      <h4>Installation Address Details</h4>
+    `;
+    const detail = (
+      client as unknown as {
+        parseTicketDetail(id: string, html: string): {
+          customer_name: string;
+          customer_contact: string;
+          customer: { national_id: string | null; address_2: string | null; street: string | null };
+          installation: { address: string | null; street: string | null; contact: string | null };
+          address_line_1: string | null;
+        };
+      }
+    ).parseTicketDetail('177949', html);
+    expect(detail.customer_name).toBe('IMRAN KHALEEL');
+    expect(detail.customer_contact).toBe('9607981255');
+    expect(detail.customer).toMatchObject({
+      national_id: 'A319081',
+      address_2: 'MA. GOOD HEART',
+      street: null,
+    });
+    expect(detail.installation).toMatchObject({
+      address: 'MA. GOOD HEART',
+      street: 'Gul aalaa goalhi',
+      contact: null,
+    });
+    expect(detail.address_line_1).toBe('MA. GOOD HEART');
   });
 });
 

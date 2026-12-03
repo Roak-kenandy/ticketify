@@ -17,31 +17,39 @@ export class TicketSystemNotesService {
   ) {}
 
   /** Best-effort; failures are logged and never block the primary action. */
-  async post(ticketId: string, note: string): Promise<boolean> {
+  async post(
+    ticketId: string,
+    note: string,
+    authorEmail?: string | null,
+  ): Promise<boolean> {
     const text = note.trim();
     if (!text || !ticketId) return false;
     if (isFmsTicketId(ticketId)) {
-      return this.postFms(ticketId, text);
+      return this.postFms(ticketId, text, authorEmail);
     }
     return this.postCrm(ticketId, text);
   }
 
   /** Fire-and-forget wrapper used by inventory / INCA success paths. */
-  postLater(ticketId: string, note: string): void {
-    void this.post(ticketId, note).catch((error) => {
+  postLater(ticketId: string, note: string, authorEmail?: string | null): void {
+    void this.post(ticketId, note, authorEmail).catch((error) => {
       this.logger.warn(
         `Ticket note for ${ticketId} failed: ${(error as Error).message}`,
       );
     });
   }
 
-  private async postFms(ticketId: string, note: string): Promise<boolean> {
+  private async postFms(
+    ticketId: string,
+    note: string,
+    authorEmail?: string | null,
+  ): Promise<boolean> {
     if (!this.fms.enabled()) {
       this.logger.warn(`FMS note skipped for ${ticketId}: FMS integration off`);
       return false;
     }
     try {
-      await this.fms.addComment(ticketId, note);
+      await this.fms.addComment(ticketId, note, authorEmail);
       return true;
     } catch (error) {
       this.logger.warn(
