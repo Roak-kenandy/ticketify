@@ -581,6 +581,26 @@ describe('ProvisioningRunner', () => {
       expect(revoke).not.toHaveBeenCalled();
     });
 
+    it('moves the address when the ONT stays on its OLT without a confirmation', async () => {
+      jest.spyOn(inca, 'detectOnOlt').mockResolvedValue({
+        olt_id: 'OLT-4',
+        olt_name: 'OLT_4',
+        pon: '0/4/9',
+        olt_state: 'REGISTERED',
+        online: true,
+      });
+      const strict = { ...config, requireOltConfirmation: true };
+      const outcome = await new ProvisioningRunner(
+        inca,
+        recorder().rec,
+        strict,
+      ).run(relocation(), null, null);
+      expect(outcome.result).toMatchObject({
+        address: 'Nirolhu Magu 22, Hulhumale',
+        rebound: false,
+      });
+    });
+
     it('sets Terminated, points the ONT at the new OLT, then sets Connected', async () => {
       const before = await inca.findSubscriber('contact-7', 'existing_service');
       const serial = before!.onu_serials[0];

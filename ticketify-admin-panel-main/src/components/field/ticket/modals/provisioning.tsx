@@ -612,7 +612,7 @@ function validate(action: ProvisioningAction, form: Form, ctx: ProvisioningConte
       errors.pppoePassword = "At least 6 characters";
     }
   }
-  if (needsDetection(action) && !(action === "RELOCATION" && form.newOnt) && !errors.serial) {
+  if (needsDetection(action) && !errors.serial) {
     const serial = normalizeSerial(detectionSerial(action, form, ctx));
     const detection = form.detection;
     if (!detection || canonicalSerial(detection.serial) !== canonicalSerial(serial)) {
@@ -621,6 +621,9 @@ function validate(action: ProvisioningAction, form: Form, ctx: ProvisioningConte
       errors.detection = "ONT is not detected on any OLT";
     } else if (detection.status === "OLT_REGISTERED") {
       errors.detection = "ONT is still configured on the OLT; have the NOC remove it, then detect again";
+    } else if (action === "RELOCATION" && form.newOnt && detection.status !== "REGISTERED") {
+      errors.detection =
+        "This ONT is not registered in INCA. It must already be an optical device before it can be added.";
     } else if (confirmsOlt(action, form, detection) && !form.oltConfirmed) {
       errors.detection = "Confirm the detected OLT / PON";
     }
@@ -1128,12 +1131,14 @@ function FormView({
         </Field>
       ) : null}
 
-      {needsDetection(action) && !(relocating && form.newOnt) ? (
+      {needsDetection(action) ? (
         <DetectionCard
           title={
-            relocating && !form.newOnt
-              ? `Detect ONT ${detectionSerial(action, form, ctx)} at the destination`
-              : "OLT / PON detection"
+            relocating && form.newOnt
+              ? "Detect the new ONT"
+              : relocating
+                ? `Detect ONT ${detectionSerial(action, form, ctx)} at the destination`
+                : "OLT / PON detection"
           }
           detection={form.detection}
           confirmed={form.oltConfirmed}

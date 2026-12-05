@@ -658,7 +658,8 @@ export class ProvisioningRunner {
     const olt_name = live ? (live.olt_name ?? null) : (detected.olt_name ?? null);
     const pon = live?.pon || detected.pon;
     const rebind = Boolean(live) || detected.olt_state === 'UNREGISTERED';
-    this.assertConfirmedLocation({ olt_id, pon }, input, true);
+    // Staying on the registered port does not ask the technician to confirm it.
+    this.assertConfirmedLocation({ olt_id, pon }, input, rebind);
     const where = `${olt_name ?? olt_id} PON ${pon || '-'}`;
     await this.recorder.step(
       rebind
