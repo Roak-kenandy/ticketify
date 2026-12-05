@@ -581,6 +581,37 @@ describe('ProvisioningRunner', () => {
       expect(revoke).not.toHaveBeenCalled();
     });
 
+    it('finishes a retry when the move is already done and the ONT is off the live lists', async () => {
+      const first = recorder();
+      await new ProvisioningRunner(inca, first.rec, config).run(
+        relocation(),
+        null,
+        null,
+      );
+      const detect = jest.spyOn(inca, 'detectOnOlt').mockResolvedValue(null);
+      const terminate = jest.spyOn(inca, 'markTerminated');
+      jest.spyOn(inca, 'getOpticalInfo').mockResolvedValue(null);
+      const second = recorder();
+      const outcome = await new ProvisioningRunner(inca, second.rec, config).run(
+        relocation(),
+        first.state.baseline,
+        null,
+      );
+      expect(detect).not.toHaveBeenCalled();
+      expect(terminate).not.toHaveBeenCalled();
+      expect(outcome.result).toMatchObject({
+        address: 'Nirolhu Magu 22, Hulhumale',
+        previous_address: 'Asaree Hingun 1001, Male',
+        rebound: false,
+      });
+      expect(second.state.steps).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining('already Connected at Nirolhu Magu 22, Hulhumale'),
+          expect.stringContaining('not reporting optical info'),
+        ]),
+      );
+    });
+
     it('moves the address when the ONT stays on its OLT without a confirmation', async () => {
       jest.spyOn(inca, 'detectOnOlt').mockResolvedValue({
         olt_id: 'OLT-4',

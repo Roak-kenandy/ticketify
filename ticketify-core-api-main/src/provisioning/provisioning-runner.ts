@@ -507,9 +507,23 @@ export class ProvisioningRunner {
     if (!baseline) await this.recorder.saveBaseline(saved);
     const nodeId = subscriber.terminal_node_id;
     await this.recorder.step(
-      `Existing Terminal Node ${nodeId} verified; current ONT ${current ?? 'none'} at ${previousAddress ?? 'an unknown address'}`,
+      `Existing Terminal Node ${nodeId} verified; current ONT ${current ?? 'none'} at ${subscriber.address ?? 'an unknown address'}`,
       { terminal_node_id: nodeId },
     );
+    if (
+      baseline &&
+      !input.new_ont &&
+      subscriber.connected &&
+      subscriber.onu_serials.includes(target) &&
+      this.samePlace(subscriber, location)
+    ) {
+      return this.finishRelocationInPlace(
+        subscriber,
+        target,
+        device,
+        previousAddress,
+      );
+    }
     const pppoe = input.new_ont
       ? await this.pppoePlan(
           target,
@@ -636,6 +650,98 @@ export class ProvisioningRunner {
       ont_serial: target,
       old_ont_serial: input.new_ont ? current : null,
       installs_ont: input.new_ont,
+    };
+  }
+
+  /** City, street and number already match. A newly typed city or street cannot. */
+  private samePlace(subscriber: IncaSubscriber, location: IncaLocationInput) {
+    const current = subscriber.location;
+    if (!current?.city_id || !current.street_id || !current.number) return false;
+    if (location.new_city || location.new_street) return false;
+    if (!location.city_id || !location.street_id) return false;
+    return (
+      current.city_id === location.city_id &&
+      current.street_id === location.street_id &&
+      current.number === location.number.trim()
+    );
+  }
+
+  /**
+   * A previous attempt already moved this ONT and set the node Connected. The ONT may
+   * have left the live OLT lists while INCA finished WAN configuration, so a retry must
+   * not search those lists or set the node to Terminated again.
+   */
+  private async finishRelocationInPlace(
+    subscriber: IncaSubscriber,
+    target: string,
+    device: IncaDevice | null,
+    previousAddress: string | null,
+  ): Promise<RunOutcome> {
+    const nodeId = subscriber.terminal_node_id;
+    const where = device?.olt_name ?? device?.olt_id ?? 'its registered OLT';
+    await this.recorder.step(
+      `Terminal Node ${nodeId} is already Connected at ${subscriber.address ?? 'the new address'} with ONT ${target}. Continuing without starting over.`,
+    );
+    const open = await this.inca.listTodo(nodeId);
+    if (open.some((todo) => todo.status === 'PENDING' || todo.status === 'FAILED')) {
+      await this.waitForTodo(nodeId, false, target);
+    }
+    await this.enter('VERIFYING');
+    const live = await this.mustGetSubscriber(nodeId);
+    if (!live.connected || !live.onu_serials.includes(target)) {
+      this.fail(
+        `Terminal Node ${nodeId} is no longer Connected with ONT ${target}.`,
+      );
+    }
+    let optical: OpticalReading | null = null;
+    try {
+      optical = await this.readSignal(target);
+    } catch (error) {
+      if (
+        !(error instanceof IncaUnavailableError) ||
+        error instanceof IncaNotIntegratedError
+      ) {
+        throw error;
+      }
+    }
+    const reading =
+      optical?.online && optical.rx_dbm !== null ? optical : this.noReading();
+    await this.recorder.step(
+      reading.rx_dbm !== null
+        ? `Relocation already in place at ${live.address ?? 'the new address'} on ${where}; optical info ONT Rx ${reading.rx_dbm} dBm`
+        : `Relocation already in place at ${live.address ?? 'the new address'} on ${where}. The ONT is not reporting optical info, so it was not required again.`,
+      { rx_dbm: reading.rx_dbm, details: reading.details ?? [] },
+    );
+    return {
+      result: this.summary(live, target, reading, {
+        address: live.address,
+        previous_address: previousAddress,
+        olt_id: device?.olt_id ?? live.olt_id,
+        olt_name: device?.olt_name ?? null,
+        pon: device?.pon ?? live.pon,
+        rebound: false,
+        pppoe_verified: live.pppoe_enabled,
+        pppoe_required: false,
+        old_ont_serial: null,
+        recovered_ont_serial: null,
+        new_ont: false,
+      }),
+      ont_serial: target,
+      old_ont_serial: null,
+      installs_ont: false,
+    };
+  }
+
+  private noReading(): OpticalReading {
+    return {
+      online: false,
+      rx_dbm: null,
+      tx_dbm: null,
+      olt_rx_dbm: null,
+      alarms: [],
+      read_at: new Date().toISOString(),
+      details: [],
+      result: 'NO_READING',
     };
   }
 
