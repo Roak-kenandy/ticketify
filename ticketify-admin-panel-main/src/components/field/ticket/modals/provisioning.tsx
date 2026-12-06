@@ -678,7 +678,7 @@ function PppoeFields({
       {fromFieldSupport ? (
         <InlineBanner
           tone="info"
-          message="Filled from Ooredoo Field Support. Customer ID is the PPPoE username and Initial Password is the PPPoE password."
+          message="Filled from Ooredoo Field Support. Account Number is the PPPoE username and Initial Password is the PPPoE password."
         />
       ) : operatorOnt ? (
         <InlineBanner

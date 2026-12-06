@@ -306,7 +306,7 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Field Support account block. Customer ID is the PPPoE username and
+   * Field Support account block. Account Number is the PPPoE username and
    * Initial Password is the PPPoE password. The regular ticket page has no password.
    */
   async fieldPppoe(
@@ -330,7 +330,7 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
     password: string | null;
   } {
     return {
-      username: this.labeledValue(html, 'Customer ID'),
+      username: this.labeledValue(html, 'Account Number'),
       password: this.labeledValue(html, 'Initial Password'),
     };
   }

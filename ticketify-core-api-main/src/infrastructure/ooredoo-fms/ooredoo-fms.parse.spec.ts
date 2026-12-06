@@ -134,9 +134,10 @@ describe('Ooredoo Field Support PPPoE', () => {
     new ConfigService({ OOREDOO_FMS_ENABLED: 'false' }),
   );
 
-  it('reads Customer ID and Initial Password from the field ticket', () => {
+  it('reads Account Number and Initial Password from the field ticket', () => {
     const html = `
       <h6>Account Details</h6>
+      <div><p>Account Number</p></div><div><p>40108386</p></div>
       <div><p>Customer ID</p></div><div><p>4165469</p></div>
       <div><p>Initial Password</p></div><div><p>secret-pass</p></div>
     `;
@@ -148,7 +149,7 @@ describe('Ooredoo Field Support PPPoE', () => {
         };
       }
     ).fieldPppoeFromHtml(html);
-    expect(creds).toEqual({ username: '4165469', password: 'secret-pass' });
+    expect(creds).toEqual({ username: '40108386', password: 'secret-pass' });
   });
 });
 

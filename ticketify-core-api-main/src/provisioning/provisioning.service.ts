@@ -1023,7 +1023,7 @@ export class ProvisioningService implements OnModuleInit {
   }
 
   /**
-   * Ooredoo PPPoE is the Field Support Customer ID and Initial Password.
+   * Ooredoo PPPoE is the Field Support Account Number and Initial Password.
    * Medianet keeps the generated username. The password is not stored.
    */
   private async suggestedPppoe(
