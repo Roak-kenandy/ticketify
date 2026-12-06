@@ -265,7 +265,7 @@ export default function FmsEditModal({
         <p className="text-sm text-gray2">Loading options from FMS…</p>
       ) : (
         <div className="flex flex-col gap-3">
-          {field === "priority" ? (
+          {field === "priority" && options ? (
             <SelectField
               label="Priority"
               value={priorityId}
@@ -273,7 +273,7 @@ export default function FmsEditModal({
               options={options.priorities}
             />
           ) : null}
-          {field === "status" ? (
+          {field === "status" && options ? (
             <>
               <SelectField
                 label="TT status"
@@ -289,7 +289,7 @@ export default function FmsEditModal({
               />
             </>
           ) : null}
-          {field === "queue" ? (
+          {field === "queue" && options ? (
             <>
               <SelectField
                 label="Queue"
@@ -305,7 +305,7 @@ export default function FmsEditModal({
               />
             </>
           ) : null}
-          {field === "category" ? (
+          {field === "category" && options ? (
             <>
               <SelectField
                 label="Category"
@@ -345,7 +345,7 @@ export default function FmsEditModal({
               </div>
             </>
           ) : null}
-          {field === "assign" ? (
+          {field === "assign" && options ? (
             <SelectField
               label="Technician"
               value={userId}
