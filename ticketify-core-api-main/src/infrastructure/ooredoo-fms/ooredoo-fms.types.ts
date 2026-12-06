@@ -106,6 +106,17 @@ export type FmsAddressForm = {
   countries: FmsSelectOption[];
 };
 
+/** Hidden fields on the FMS customer "Change SIM / serial" form. */
+export type FmsSimChangeForm = {
+  account_id: string;
+  old_sim_serial: string;
+  customer_id: string;
+  internal_customer_id: string;
+  /** FMS stamps this as the portal user who made the change. */
+  user: string;
+  token: string;
+};
+
 export type FmsAssignUserOption = { id: string; email: string };
 
 export type FmsSelectOption = { id: string; label: string };

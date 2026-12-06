@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   Logger,
   OnModuleDestroy,
@@ -11,6 +12,7 @@ import {
   FmsAddressCard,
   FmsAddressForm,
   FmsAssignUserOption,
+  FmsSimChangeForm,
   FmsSelectOption,
   FmsTicketAttachment,
   FmsTicketDetail,
@@ -154,7 +156,7 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Shared integration login email (tech2) — like CRM_API_KEY, not a person. */
+  /** Shared integration login — like CRM_API_KEY, not the technician on the ticket. */
   integrationEmail(): string {
     return (this.config.get<string>('OOREDOO_FMS_EMAIL') ?? '')
       .trim()
@@ -1064,6 +1066,75 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Replace the fiber ONT serial on the customer account.
+   * FMS calls this SIM number change: sim_type FIBER, new_sim_serial is the ONT.
+   */
+  async changeSimSerial(
+    ticketId: string,
+    newSerial: string,
+    comment: string,
+  ): Promise<void> {
+    const detail = await this.getTicket(ticketId, { fresh: true });
+    const accountId = (detail.account_number ?? '').replace(/\D/g, '');
+    if (!accountId) {
+      throw new ServiceUnavailableException(
+        'FMS ticket has no account number, so the serial cannot be changed',
+      );
+    }
+    const page = await this.fetchAuthedHtml(
+      `/customers/account_info/${encodeURIComponent(accountId)}`,
+      { timeoutMs: Math.max(this.timeoutMs, 45_000) },
+    );
+    const form = this.parseSimChangeForm(page.body);
+    if (
+      !form?.account_id ||
+      !form.customer_id ||
+      !form.internal_customer_id ||
+      !form.token
+    ) {
+      throw new ServiceUnavailableException(
+        'FMS account page has no serial-change form',
+      );
+    }
+    const serial = newSerial.replace(/\s+/g, '').toUpperCase();
+    if (
+      form.old_sim_serial &&
+      form.old_sim_serial.replace(/\s+/g, '').toUpperCase() === serial
+    ) {
+      throw new BadRequestException(
+        'The new serial is the same as the one already on the account',
+      );
+    }
+    await this.ensureSession();
+    const body = new URLSearchParams({
+      _token: form.token,
+      account_id: form.account_id,
+      old_sim_serial: form.old_sim_serial,
+      customer_id: form.customer_id,
+      internal_customer_id: form.internal_customer_id,
+      user: form.user,
+      sim_type: 'FIBER',
+      new_sim_serial: serial,
+      comment,
+    });
+    const res = await this.request('POST', '/customers/sim_num_change', {
+      body,
+      form: true,
+      redirect: 'manual',
+      timeoutMs: Math.max(this.timeoutMs, 60_000),
+    });
+    this.invalidateTicket(ticketId);
+    if (this.isLoginRedirect(res) || this.isLoginHtml(res.body)) {
+      throw new ServiceUnavailableException('FMS session expired during serial change');
+    }
+    if (res.status !== 302 && res.status !== 200) {
+      throw new ServiceUnavailableException(
+        `FMS serial change failed (HTTP ${res.status})`,
+      );
+    }
+  }
+
   /** Fetch an FMS-hosted attachment using the tech2 session (for mPro proxy). */
   async downloadAttachment(
     fileUrl: string,
@@ -1484,6 +1555,29 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
       });
     }
     return out;
+  }
+
+  /** The customers/sim_num_change form on the account page. */
+  parseSimChangeForm(html: string): FmsSimChangeForm | null {
+    const form = html.match(
+      /<form[^>]*action=["'][^"']*sim_num_change["'][^>]*>([\s\S]*?)<\/form>/i,
+    )?.[1];
+    if (!form) return null;
+    const read = (name: string) => {
+      const tag = form.match(
+        new RegExp(`<input[^>]*name=["']${name}["'][^>]*>`, 'i'),
+      )?.[0];
+      return tag?.match(/value=["']([^"']*)["']/i)?.[1]?.trim() ?? '';
+    };
+    const token = read('_token') || this.csrfFrom(html) || '';
+    return {
+      account_id: read('account_id'),
+      old_sim_serial: read('old_sim_serial'),
+      customer_id: read('customer_id'),
+      internal_customer_id: read('internal_customer_id'),
+      user: read('user'),
+      token,
+    };
   }
 
   private parseAddressForm(ticketId: string, html: string): FmsAddressForm {

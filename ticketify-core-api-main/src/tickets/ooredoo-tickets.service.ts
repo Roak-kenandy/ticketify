@@ -343,6 +343,30 @@ export class OoredooTicketsService {
     return this.getDetail(ticketId, actor);
   }
 
+  async updateSerial(
+    ticketId: string,
+    newSerial: string,
+    comment: string,
+    actor: OoredooActor,
+  ) {
+    this.assertFmsId(ticketId);
+    this.requireComment(comment);
+    const serial = newSerial.replace(/\s+/g, '').toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9:._/-]{3,63}$/.test(serial)) {
+      throw new BadRequestException('Enter a valid serial number');
+    }
+    const detail = await this.fms.getTicket(ticketId);
+    if (!(await this.canView(detail, actor))) {
+      throw new NotFoundException('Ticket not found');
+    }
+    await this.fms.changeSimSerial(
+      ticketId,
+      serial,
+      signFmsComment(comment, actor.email),
+    );
+    return this.getDetail(ticketId, actor);
+  }
+
   private requireComment(comment: string) {
     if (!comment?.trim()) {
       throw new BadRequestException('Add a short comment for the change');

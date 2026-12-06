@@ -206,3 +206,36 @@ describe('Ooredoo FMS DataTables row parse', () => {
     expect(summary?.id).toBe('177000');
   });
 });
+
+describe('FMS serial change form', () => {
+  const client = new OoredooFmsClient(
+    new ConfigService({ OOREDOO_FMS_ENABLED: 'false' }),
+  );
+
+  it('reads the fiber serial-change fields from the account form', () => {
+    const html = `
+      <form action="https://www.ooredoo.mv/webapps/FMS/public/customers/dn_number_change">
+        <input name="old_sim_serial" value="SHOULD-NOT-READ">
+      </form>
+      <form method="POST" action="https://www.ooredoo.mv/webapps/FMS/public/customers/sim_num_change">
+        <input type="hidden" name="_token" value="secret-token">
+        <input type="hidden" name="account_id" value="40100645">
+        <input type="hidden" name="old_sim_serial" value="48575443B06C12B7">
+        <input type="hidden" name="customer_id" value="CONTR0005544993">
+        <input type="hidden" name="internal_customer_id" value="2">
+        <input type="hidden" name="user" value="saifullah@medianet.com.mv">
+        <select name="sim_type"><option value="FIBER">Fiber Modems</option></select>
+        <input type="text" name="new_sim_serial" value="">
+        <textarea name="comment"></textarea>
+      </form>
+    `;
+    expect(client.parseSimChangeForm(html)).toEqual({
+      account_id: '40100645',
+      old_sim_serial: '48575443B06C12B7',
+      customer_id: 'CONTR0005544993',
+      internal_customer_id: '2',
+      user: 'saifullah@medianet.com.mv',
+      token: 'secret-token',
+    });
+  });
+});

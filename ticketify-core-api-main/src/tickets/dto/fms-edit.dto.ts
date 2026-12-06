@@ -52,6 +52,17 @@ export class FmsCategoryDto {
   comment!: string;
 }
 
+/** ONT / fiber serial change. Posted to FMS customers/sim_num_change. */
+export class FmsSerialDto {
+  @IsString()
+  @IsNotEmpty()
+  new_sim_serial!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  comment!: string;
+}
+
 export class FmsAssignDto {
   @IsOptional()
   @IsString()

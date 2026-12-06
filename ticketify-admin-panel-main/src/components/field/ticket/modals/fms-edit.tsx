@@ -3,11 +3,12 @@
 import React from "react";
 import FormModal from "@/components/field/ui/form-modal";
 import { apiGet, apiPatch, apiPut } from "@/lib/field/api";
+import { isValidSerial, normalizeSerial } from "@/lib/field/serial";
 import { showError, showSuccess } from "@/lib/field/notify";
 import { useSession } from "@/lib/field/session";
 import { useTickets } from "@/lib/field/tickets";
 
-export type FmsEditField = "priority" | "status" | "queue" | "category" | "assign";
+export type FmsEditField = "priority" | "status" | "queue" | "category" | "assign" | "serial";
 
 type Option = { id: string; label: string };
 type Assignee = { id: string; email: string };
@@ -28,18 +29,21 @@ const TITLES: Record<FmsEditField, string> = {
   queue: "Change queue",
   category: "Change category",
   assign: "Assign user",
+  serial: "Change serial number",
 };
 
 /** FMS Change popups — same fields/dropdowns as the Ooredoo portal. */
 export default function FmsEditModal({
   ticketId,
   field,
+  currentSerial,
   visible,
   onClose,
   onSuccess,
 }: {
   ticketId: string;
   field: FmsEditField | null;
+  currentSerial?: string | null;
   visible: boolean;
   onClose: () => void;
   onSuccess?: () => void;
@@ -58,6 +62,7 @@ export default function FmsEditModal({
   const [categoryId, setCategoryId] = React.useState("");
   const [subCategoryId, setSubCategoryId] = React.useState("");
   const [userId, setUserId] = React.useState("");
+  const [newSerial, setNewSerial] = React.useState("");
   const [comment, setComment] = React.useState("");
 
   const reset = React.useCallback(() => {
@@ -69,6 +74,7 @@ export default function FmsEditModal({
     setCategoryId("");
     setSubCategoryId("");
     setUserId("");
+    setNewSerial("");
     setComment("");
     setSubCategories([]);
     setOptions(null);
@@ -76,6 +82,11 @@ export default function FmsEditModal({
 
   React.useEffect(() => {
     if (!visible || !field || !token) {
+      return;
+    }
+    if (field === "serial") {
+      reset();
+      setBooting(false);
       return;
     }
     let cancelled = false;
@@ -152,6 +163,19 @@ export default function FmsEditModal({
       showError("Choose a technician");
       return;
     }
+    const serial = normalizeSerial(newSerial);
+    if (field === "serial" && !isValidSerial(serial)) {
+      showError("Enter a valid serial number");
+      return;
+    }
+    if (
+      field === "serial" &&
+      currentSerial &&
+      normalizeSerial(currentSerial) === serial
+    ) {
+      showError("The new serial is the same as the one already on the account");
+      return;
+    }
 
     setLoading(true);
     try {
@@ -192,6 +216,13 @@ export default function FmsEditModal({
           token,
           { timeoutMs: 45_000 },
         );
+      } else if (field === "serial") {
+        updated = await apiPatch(
+          `/tickets/${ticketId}/fms/serial`,
+          { new_sim_serial: serial, comment: note },
+          token,
+          { timeoutMs: 60_000 },
+        );
       } else if (field === "assign") {
         updated = await apiPut(
           `/tickets/${ticketId}/assign`,
@@ -230,7 +261,7 @@ export default function FmsEditModal({
           : { onSubmit: submit, submitText: "Update", submitDisabled: loading }
       }
     >
-      {booting || !options ? (
+      {field !== "serial" && (booting || !options) ? (
         <p className="text-sm text-gray2">Loading options from FMS…</p>
       ) : (
         <div className="flex flex-col gap-3">
@@ -290,6 +321,28 @@ export default function FmsEditModal({
                 disabled={!categoryId}
                 emptyText={categoryId ? "No sub-categories" : "Choose a category first"}
               />
+            </>
+          ) : null}
+          {field === "serial" ? (
+            <>
+              <div className="flex flex-col gap-1">
+                <span className="field-label">Current serial</span>
+                <span className="font-mono text-sm text-ink">{currentSerial || "—"}</span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="field-label" htmlFor="fms-serial">
+                  New serial
+                </label>
+                <input
+                  id="fms-serial"
+                  className="input font-mono uppercase"
+                  value={newSerial}
+                  onChange={(e) => setNewSerial(e.target.value)}
+                  placeholder="ONT serial"
+                  autoCapitalize="characters"
+                  disabled={loading}
+                />
+              </div>
             </>
           ) : null}
           {field === "assign" ? (

@@ -39,6 +39,7 @@ import {
   FmsCategoryDto,
   FmsPriorityDto,
   FmsQueueDto,
+  FmsSerialDto,
   FmsStatusDto,
 } from './dto/fms-edit.dto';
 import { AddTicketHelperDto } from './dto/ticket-helper.dto';
@@ -345,6 +346,24 @@ export class TicketsController {
       ticket_id,
       body.que_id,
       body.t_subcat,
+      body.comment,
+      req.user,
+    );
+  }
+
+  @Access(FIELD)
+  @UseGuards(TicketAccessGuard)
+  @Throttle(SMS_THROTTLE)
+  @Patch(':id/fms/serial')
+  fmsSerial(
+    @Req() req: AuthedRequest,
+    @Param('id') ticket_id: string,
+    @Body() body: FmsSerialDto,
+  ) {
+    this.assertOoredooTicket(req, ticket_id);
+    return this.ooredooTickets.updateSerial(
+      ticket_id,
+      body.new_sim_serial,
       body.comment,
       req.user,
     );

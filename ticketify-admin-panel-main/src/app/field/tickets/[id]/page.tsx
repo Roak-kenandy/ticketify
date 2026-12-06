@@ -561,6 +561,11 @@ export default function TicketDetailsPage() {
               value={view?.assigned_to?.user?.name}
               onChange={() => openFmsEdit("assign")}
             />
+            <FmsChangeRow
+              label="Serial number"
+              value={data?.fms?.serial_number}
+              onChange={() => openFmsEdit("serial")}
+            />
           </Section>
         ) : null}
 
@@ -709,9 +714,6 @@ export default function TicketDetailsPage() {
                     <p className="whitespace-pre-line text-[14px] leading-5 text-ink">
                       {view?.description || view?.sub_category}
                     </p>
-                    {data?.fms?.serial_number ? (
-                      <InfoRow icon={Barcode} label="ONT serial" value={data.fms.serial_number} />
-                    ) : null}
                     {data?.fms?.account_number ? (
                       <InfoRow icon={Barcode} label="Account" value={data.fms.account_number} />
                     ) : null}
@@ -978,6 +980,7 @@ export default function TicketDetailsPage() {
       <FmsEditModal
         ticketId={ticketId}
         field={fmsEditField}
+        currentSerial={data?.fms?.serial_number}
         visible={modal === "fms-edit"}
         onClose={closeModal}
         onSuccess={refreshAfterChange}
