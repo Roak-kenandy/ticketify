@@ -91,6 +91,13 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
   private activeRequests = 0;
   private readonly waiting: Array<() => void> = [];
   private listPrefetchTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly fieldPppoeCache = new Map<
+    string,
+    {
+      at: number;
+      value: { username: string | null; password: string | null };
+    }
+  >();
 
   constructor(private config: ConfigService) {
     this.baseUrl = (
@@ -294,6 +301,36 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
     });
     this.detailInflight.set(ticketId, pending);
     return pending;
+  }
+
+  /**
+   * Field Support account block. Customer ID is the PPPoE username and
+   * Initial Password is the PPPoE password. The regular ticket page has no password.
+   */
+  async fieldPppoe(
+    ticketId: string,
+  ): Promise<{ username: string | null; password: string | null }> {
+    const empty = { username: null, password: null };
+    if (!this.enabled()) return empty;
+    const cached = this.fieldPppoeCache.get(ticketId);
+    if (cached && Date.now() - cached.at < 60_000) return cached.value;
+    const res = await this.fetchAuthedHtml(
+      `/field/ticket_info_field/${encodeURIComponent(ticketId)}`,
+      { timeoutMs: Math.max(this.timeoutMs, 45_000) },
+    );
+    const value = this.fieldPppoeFromHtml(res.body);
+    this.fieldPppoeCache.set(ticketId, { at: Date.now(), value });
+    return value;
+  }
+
+  private fieldPppoeFromHtml(html: string): {
+    username: string | null;
+    password: string | null;
+  } {
+    return {
+      username: this.labeledValue(html, 'Customer ID'),
+      password: this.labeledValue(html, 'Initial Password'),
+    };
   }
 
   private async fetchTicketDetail(ticketId: string): Promise<FmsTicketDetail> {

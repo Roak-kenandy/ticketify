@@ -231,6 +231,10 @@ export type ProvisioningContext = {
   };
   suggested: {
     pppoe_username: string | null;
+    /** Ooredoo Field Support Initial Password. Sent to INCA only, never stored. */
+    pppoe_password?: string | null;
+    /** Username and password were read from Ooredoo Field Support. */
+    pppoe_from_fms?: boolean;
     service_area: string | null;
     terminal_node: {
       name: string;

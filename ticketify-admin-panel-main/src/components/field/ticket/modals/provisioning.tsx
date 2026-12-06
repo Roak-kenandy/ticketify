@@ -224,6 +224,7 @@ export default function ProvisioningModal({
       serviceArea: ctx.suggested.service_area,
       package: next === "NEW_CONNECTION" ? null : (sub?.package ?? null),
       pppoeUsername: ctx.suggested.pppoe_username ?? "",
+      pppoePassword: ctx.suggested.pppoe_password ?? "",
       deviceType: ctx.options.device_types.length === 1 ? ctx.options.device_types[0].code : null,
       tnName: ctx.suggested.terminal_node?.name ?? ctx.customer_name ?? "",
       tnClientName: ctx.customer_name ?? "",
@@ -662,17 +663,24 @@ function asksPppoe(ctx: ProvisioningContext, form: Form, action: ProvisioningAct
 function PppoeFields({
   form,
   errors,
+  fromFieldSupport,
   onChange,
 }: {
   form: Form;
   errors: Partial<Record<keyof Form | "detection", string>>;
+  fromFieldSupport: boolean;
   onChange: (patch: Partial<Form>) => void;
 }) {
   const [showPassword, setShowPassword] = React.useState(false);
   const operatorOnt = operatorPppoe(form);
   return (
     <>
-      {operatorOnt ? (
+      {fromFieldSupport ? (
+        <InlineBanner
+          tone="info"
+          message="Filled from Ooredoo Field Support. Customer ID is the PPPoE username and Initial Password is the PPPoE password."
+        />
+      ) : operatorOnt ? (
         <InlineBanner
           tone="info"
           message={`${form.detection?.operator ?? "Operator"} ONT: it only gets service over PPPoE. Enter the customer's PPPoE username and password.`}
@@ -693,9 +701,11 @@ function PppoeFields({
         label="PPPoE password"
         error={errors.pppoePassword}
         hint={
-          operatorOnt
-            ? "Required. Sent to INCA only, never stored in mPro."
-            : "Optional. Sent to INCA only, never stored in mPro."
+          fromFieldSupport
+            ? "Ooredoo Initial Password. Sent to INCA only, never stored in mPro."
+            : operatorOnt
+              ? "Required. Sent to INCA only, never stored in mPro."
+              : "Optional. Sent to INCA only, never stored in mPro."
         }
       >
         <div className="flex gap-2">
@@ -1206,7 +1216,14 @@ function FormView({
               />
             </Field>
           ) : null}
-          {askPppoe ? <PppoeFields form={form} errors={errors} onChange={onChange} /> : null}
+          {askPppoe ? (
+            <PppoeFields
+              form={form}
+              errors={errors}
+              fromFieldSupport={ctx.suggested.pppoe_from_fms === true}
+              onChange={onChange}
+            />
+          ) : null}
         </FormSection>
       ) : null}
 
@@ -1216,7 +1233,12 @@ function FormView({
           title="PPPoE"
           subtitle="The customer's Terminal Node has no PPPoE yet. It is set before the new ONT is added."
         >
-          <PppoeFields form={form} errors={errors} onChange={onChange} />
+          <PppoeFields
+            form={form}
+            errors={errors}
+            fromFieldSupport={ctx.suggested.pppoe_from_fms === true}
+            onChange={onChange}
+          />
         </FormSection>
       ) : null}
 

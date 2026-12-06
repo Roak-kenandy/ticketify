@@ -129,6 +129,29 @@ describe('FMS customer and installation addresses', () => {
   });
 });
 
+describe('Ooredoo Field Support PPPoE', () => {
+  const client = new OoredooFmsClient(
+    new ConfigService({ OOREDOO_FMS_ENABLED: 'false' }),
+  );
+
+  it('reads Customer ID and Initial Password from the field ticket', () => {
+    const html = `
+      <h6>Account Details</h6>
+      <div><p>Customer ID</p></div><div><p>4165469</p></div>
+      <div><p>Initial Password</p></div><div><p>secret-pass</p></div>
+    `;
+    const creds = (
+      client as unknown as {
+        fieldPppoeFromHtml(html: string): {
+          username: string | null;
+          password: string | null;
+        };
+      }
+    ).fieldPppoeFromHtml(html);
+    expect(creds).toEqual({ username: '4165469', password: 'secret-pass' });
+  });
+});
+
 describe('Ooredoo FMS DataTables row parse', () => {
   const client = new OoredooFmsClient(
     new ConfigService({ OOREDOO_FMS_ENABLED: 'false' }),

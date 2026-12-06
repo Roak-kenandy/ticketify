@@ -38,6 +38,8 @@ import {
 } from 'src/inventory/ticket-snapshot.service';
 import { normalizeSerial } from 'src/inventory/ticket-inventory.service';
 import { undoublePersonName } from 'src/infrastructure/ooredoo-fms/person-name';
+import { OoredooFmsClient } from 'src/infrastructure/ooredoo-fms/ooredoo-fms.client';
+import { isFmsTicketId } from 'src/infrastructure/ooredoo-fms/ooredoo-fms.types';
 import { TechnicianStockService } from 'src/inventory/technician-stock.service';
 import {
   LocationDto,
@@ -124,6 +126,7 @@ export class ProvisioningService implements OnModuleInit {
     @Inject(INCA_CLIENT) private readonly inca: IncaClient,
     private readonly contactSync: CrmContactSyncService,
     private readonly ticketNotes: TicketSystemNotesService,
+    private readonly fms: OoredooFmsClient,
   ) {}
 
   /** Runs interrupted by a restart can never finish; release them so Retry works. */
@@ -219,6 +222,7 @@ export class ProvisioningService implements OnModuleInit {
         : null,
     ]);
     const digits = (snapshot.sr_number ?? '').replace(/\D/g, '');
+    const pppoe = await this.suggestedPppoe(snapshot, digits);
     return {
       crm_ticket_id: crmTicketId,
       sr_number: snapshot.sr_number,
@@ -246,7 +250,9 @@ export class ProvisioningService implements OnModuleInit {
       subscriber: subscriber ? subscriberView(subscriber) : null,
       options,
       suggested: {
-        pppoe_username: digits ? `mn${digits}` : null,
+        pppoe_username: pppoe.username,
+        pppoe_password: pppoe.password,
+        pppoe_from_fms: pppoe.fromFms,
         service_area: this.matchArea(options.service_areas, snapshot.area),
         terminal_node: {
           name: snapshot.customer_name ?? '',
@@ -1013,6 +1019,37 @@ export class ProvisioningService implements OnModuleInit {
         'Provisioning',
         `CRM contact sync for ${txn.crm_ticket_id} failed: ${error instanceof Error ? error.message : error}`,
       );
+    }
+  }
+
+  /**
+   * Ooredoo PPPoE is the Field Support Customer ID and Initial Password.
+   * Medianet keeps the generated username. The password is not stored.
+   */
+  private async suggestedPppoe(
+    snapshot: TicketSnapshot,
+    digits: string,
+  ): Promise<{ username: string | null; password: string | null; fromFms: boolean }> {
+    const generated = digits ? `mn${digits}` : null;
+    if (snapshot.source !== 'OOREDOO' || !isFmsTicketId(snapshot.crm_ticket_id)) {
+      return { username: generated, password: null, fromFms: false };
+    }
+    try {
+      const creds = await this.fms.fieldPppoe(snapshot.crm_ticket_id);
+      if (!creds.username && !creds.password) {
+        return { username: generated, password: null, fromFms: false };
+      }
+      return {
+        username: creds.username ?? generated,
+        password: creds.password,
+        fromFms: true,
+      };
+    } catch (error) {
+      this.logger.warn(
+        'Provisioning',
+        `Ooredoo PPPoE lookup failed for ${snapshot.crm_ticket_id}: ${error instanceof Error ? error.message : 'unavailable'}`,
+      );
+      return { username: generated, password: null, fromFms: false };
     }
   }
 
