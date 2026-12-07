@@ -454,6 +454,8 @@ model InventoryItem {
 enum StockMovementType {
   ISSUE
   RETURN
+  /// A wrong entry taken out of a holder's stock, or a serial deleted from the store.
+  REMOVE
 }
 
 enum StockReturnCondition {

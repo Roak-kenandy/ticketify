@@ -30,9 +30,11 @@ import {
   type StockMovementRow,
   type StockRequest,
   type StockSummary,
+  type StockSummaryRow,
   type StockTechnician,
 } from "@/lib/inventory";
 import { IssueStockDialog, ReturnStockDialog } from "./stock-dialogs";
+import { RemoveStockDialog, type RemoveTarget } from "./remove-dialog";
 import { HandoverDialog, RequestStockDialog, type HandoverMode } from "./supervisor-dialogs";
 import { StockLogTable } from "./stock-log-table";
 
@@ -45,6 +47,7 @@ const REQUEST_BADGE: Record<StockRequest["status"], "warning" | "success" | "sec
 };
 
 function movementLabel(row: StockMovementRow) {
+  if (row.type === "Remove") return "Removed";
   const store = row.counterparty_name === "Store";
   if (row.type === "Issue") return store ? "Issued from store" : "Handed out";
   if (!store) return "Given back to supervisor";
@@ -96,6 +99,7 @@ export default function TechnicianStockPage() {
   const [dialog, setDialog] = React.useState<"issue" | "return" | null>(null);
   const [fulfilling, setFulfilling] = React.useState<StockRequest | null>(null);
   const [handover, setHandover] = React.useState<HandoverMode | null>(null);
+  const [removing, setRemoving] = React.useState<RemoveTarget | null>(null);
   const [requesting, setRequesting] = React.useState(false);
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(25);
@@ -259,6 +263,16 @@ export default function TechnicianStockPage() {
     serialStatus !== "all" ||
     (view === "log" && (logKind !== "all" || Boolean(from) || Boolean(to)));
   const defaultTechnician = technician === "all" ? undefined : technician;
+  const canRemove = store || supervisor;
+  function canRemoveHolding(row: StockSummaryRow) {
+    if (!(row.in_hand > 0) || kindOf.get(row.technician_user_id) !== "SUPERVISOR") return false;
+    return supervisor ? row.technician_user_id === me : store;
+  }
+  function canRemoveSerial(row: SerialUnitRow) {
+    if (row.status === "WITH_TECHNICIAN" || row.status === "CONSUMED") return false;
+    if (row.status === "WITH_SUPERVISOR") return supervisor ? row.technician_user_id === me : store;
+    return store && !supervisor;
+  }
 
   return (
     <>
@@ -602,11 +616,12 @@ export default function TechnicianStockPage() {
                       <TableHead className="text-right">Used on tickets</TableHead>
                       <TableHead className="text-right">Returned</TableHead>
                       <TableHead className="text-right">In hand</TableHead>
+                      {canRemove && <TableHead className="text-right">Action</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {loading ? (
-                      <TableSkeletonRows columns={7} rows={8} />
+                      <TableSkeletonRows columns={canRemove ? 8 : 7} rows={8} />
                     ) : (
                       (pageRows as typeof holdings).map((row) => {
                         const isSupervisor = kindOf.get(row.technician_user_id) === "SUPERVISOR";
@@ -660,6 +675,15 @@ export default function TechnicianStockPage() {
                                 {formatQuantity(row.in_hand, row.uom)}
                               </Badge>
                             </TableCell>
+                            {canRemove && (
+                              <TableCell className="whitespace-nowrap text-right">
+                                {canRemoveHolding(row) && (
+                                  <Button size="sm" variant="outline" onClick={() => setRemoving({ kind: "holding", row })}>
+                                    Remove
+                                  </Button>
+                                )}
+                              </TableCell>
+                            )}
                           </TableRow>
                         );
                       })
@@ -693,7 +717,13 @@ export default function TechnicianStockPage() {
                           <TableCell className="whitespace-nowrap">
                             <Badge
                               variant={
-                                row.type === "Issue" ? "info" : row.condition === "Faulty" ? "destructive" : "secondary"
+                                row.type === "Remove"
+                                  ? "destructive"
+                                  : row.type === "Issue"
+                                    ? "info"
+                                    : row.condition === "Faulty"
+                                      ? "destructive"
+                                      : "secondary"
                               }
                             >
                               {movementLabel(row)}
@@ -729,11 +759,12 @@ export default function TechnicianStockPage() {
                       <TableHead>Held by / installed on</TableHead>
                       <TableHead>Last issued to</TableHead>
                       <TableHead>Last change</TableHead>
+                      {canRemove && <TableHead className="text-right">Action</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {loading ? (
-                      <TableSkeletonRows columns={6} rows={8} />
+                      <TableSkeletonRows columns={canRemove ? 7 : 6} rows={8} />
                     ) : (
                       (pageRows as SerialUnitRow[]).map((row) => (
                         <TableRow key={row.serial_number}>
@@ -757,6 +788,15 @@ export default function TechnicianStockPage() {
                           <TableCell className="whitespace-nowrap text-muted-foreground">
                             {moment(row.updated_at).format("DD MMM YYYY, HH:mm")}
                           </TableCell>
+                          {canRemove && (
+                            <TableCell className="whitespace-nowrap text-right">
+                              {canRemoveSerial(row) && (
+                                <Button size="sm" variant="outline" onClick={() => setRemoving({ kind: "serial", row })}>
+                                  Remove
+                                </Button>
+                              )}
+                            </TableCell>
+                          )}
                         </TableRow>
                       ))
                     )}
@@ -810,6 +850,7 @@ export default function TechnicianStockPage() {
         onDone={refresh}
       />
       <RequestStockDialog open={requesting} onClose={() => setRequesting(false)} onDone={refresh} />
+      <RemoveStockDialog target={removing} onClose={() => setRemoving(null)} onDone={refresh} />
     </>
   );
 }

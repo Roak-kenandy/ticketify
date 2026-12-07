@@ -122,6 +122,29 @@ export class StockRequestDto {
   notes?: string;
 }
 
+/** Removes unused stock. A holder can name only themselves. The store can name a supervisor, or omit the holder to delete a serial already back in the store. */
+export class StockRemoveDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  technician_user_id?: string;
+
+  @IsString()
+  @MaxLength(500)
+  reason: string;
+
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{8,80}$/)
+  idempotency_key: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => StockLineDto)
+  lines: StockLineDto[];
+}
+
 export class StockReturnDto extends StockSlipDto {
   @IsArray()
   @ArrayMinSize(1)

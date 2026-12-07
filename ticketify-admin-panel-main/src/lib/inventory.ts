@@ -101,13 +101,14 @@ export type StockSummary = {
   totals: { technicians: number; technicians_holding: number; items: number; overdrawn: number };
 };
 
-export type StockLogKind = "STORE_ISSUE" | "HANDOUT" | "TAKE_BACK" | "STORE_RETURN";
+export type StockLogKind = "STORE_ISSUE" | "HANDOUT" | "TAKE_BACK" | "STORE_RETURN" | "REMOVED";
 
 export const STOCK_LOG_KIND_LABEL: Record<StockLogKind, string> = {
   STORE_ISSUE: "Issued by store",
   HANDOUT: "Handed to technician",
   TAKE_BACK: "Taken back by supervisor",
   STORE_RETURN: "Returned to store",
+  REMOVED: "Removed",
 };
 
 /** One slip: everything that changed hands together, and the request it answered. */
@@ -135,7 +136,7 @@ export type StockMovementRow = {
   id: string;
   created_at: string;
   batch_id: string;
-  type: "Issue" | "Return";
+  type: "Issue" | "Return" | "Remove";
   technician_user_id: string;
   technician_name: string;
   /** Issue: who handed it over; return: who received it. "Store" when not a supervisor. */
@@ -155,9 +156,11 @@ export type SerialUnitStatus = "WITH_SUPERVISOR" | "WITH_TECHNICIAN" | "CONSUMED
 
 export type SerialUnitRow = {
   serial_number: string;
+  item_id: string;
   item_code: string;
   item_name: string;
   status: SerialUnitStatus;
+  technician_user_id: string | null;
   technician_name: string | null;
   last_issued_to: string | null;
   crm_ticket_id: string | null;

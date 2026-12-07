@@ -7,11 +7,12 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/compon
 import { TableSkeletonRows } from "@/components/app/filter-bar";
 import { formatQuantity, STOCK_LOG_KIND_LABEL, type StockLogEntry, type StockLogKind } from "@/lib/inventory";
 
-const KIND_BADGE: Record<StockLogKind, "brand" | "info" | "secondary" | "warning"> = {
+const KIND_BADGE: Record<StockLogKind, "brand" | "info" | "secondary" | "warning" | "destructive"> = {
   STORE_ISSUE: "brand",
   HANDOUT: "info",
   TAKE_BACK: "warning",
   STORE_RETURN: "secondary",
+  REMOVED: "destructive",
 };
 
 const SERIALS_SHOWN = 4;

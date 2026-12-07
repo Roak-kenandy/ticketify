@@ -36,7 +36,7 @@ type Moved = {
   from?: string | null;
   item_id: string;
   quantity: number;
-  type?: 'ISSUE' | 'RETURN';
+  type?: 'ISSUE' | 'RETURN' | 'REMOVE';
 };
 
 const USERS: Record<string, { name: string; role: string }> = {
@@ -79,6 +79,9 @@ function build({
       ),
       upsert: jest.fn(),
       updateMany: jest.fn(),
+      deleteMany: jest.fn(async ({ where }: { where: { serial_number: { in: string[] } } }) => ({
+        count: where.serial_number.in.length,
+      })),
     },
     stockRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     ticketInventoryConsumption: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -294,5 +297,82 @@ describe('TechnicianStockService', () => {
     await expect(
       service.assertCanDraw(tx as never, 'tech-1', [{ item: cable, quantity: 50, serial: null }]),
     ).resolves.toBeUndefined();
+  });
+
+  const removal = (holder: string | undefined, lines: unknown[]) => ({
+    technician_user_id: holder,
+    reason: 'Typed the wrong item',
+    idempotency_key: 'remove1234',
+    lines,
+  });
+
+  it('lets a supervisor remove only their own unused stock, and deletes the serial', async () => {
+    const { service, movements, tx, audit } = build({
+      moved: [{ holder: 'sup-1', item_id: 'cable', quantity: 10 }],
+      units: [{ serial_number: 'HWTC0001', item_id: 'ont', status: 'WITH_SUPERVISOR', technician_user_id: 'sup-1' }],
+    });
+    await expect(
+      service.remove(supervisor, removal('sup-2', [{ item_id: 'cable', quantity: 1 }]) as never),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await service.remove(supervisor, removal('sup-1', [{ item_id: 'ont', serial_numbers: ['HWTC0001'] }]) as never);
+    expect(movements).toEqual([
+      expect.objectContaining({ type: 'REMOVE', technician_user_id: 'sup-1', serial_number: 'HWTC0001', notes: 'Typed the wrong item' }),
+    ]);
+    expect(tx.serialUnit.deleteMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: 'WITH_SUPERVISOR', technician_user_id: 'sup-1' }) }),
+    );
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'STOCK_REMOVED' }));
+  });
+
+  it('lets the store remove a supervisor issue, and refuses stock a technician still holds', async () => {
+    const { service, movements } = build({
+      moved: [{ holder: 'sup-1', item_id: 'cable', quantity: 8 }],
+    });
+    await service.remove(staff, removal('sup-1', [{ item_id: 'cable', quantity: 3 }]) as never);
+    expect(movements).toEqual([
+      expect.objectContaining({ type: 'REMOVE', technician_user_id: 'sup-1', quantity: new Prisma.Decimal(3) }),
+    ]);
+    await expect(
+      service.remove(staff, removal('tech-1', [{ item_id: 'cable', quantity: 1 }]) as never),
+    ).rejects.toThrow(/Take it back/);
+  });
+
+  it('lets the store delete a serial that is already back in the store without moving a balance', async () => {
+    const { service, movements, tx } = build({
+      units: [{ serial_number: 'HWTC0001', item_id: 'ont', status: 'RETURNED', technician_user_id: null }],
+    });
+    await service.remove(staff, removal(undefined, [{ item_id: 'ont', serial_numbers: ['HWTC0001'] }]) as never);
+    expect(movements).toEqual([
+      expect.objectContaining({ type: 'REMOVE', quantity: new Prisma.Decimal(0), serial_number: 'HWTC0001' }),
+    ]);
+    expect(tx.serialUnit.deleteMany).toHaveBeenCalled();
+    await expect(
+      service.remove(supervisor, removal(undefined, [{ item_id: 'ont', serial_numbers: ['HWTC0001'] }]) as never),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('refuses to remove a serial that is still on a ticket', async () => {
+    const { service, tx } = build({
+      units: [{ serial_number: 'HWTC0001', item_id: 'ont', status: 'WITH_SUPERVISOR', technician_user_id: 'sup-1' }],
+    });
+    tx.ticketInventoryConsumption.findFirst.mockResolvedValueOnce({
+      serial_number: 'HWTC0001',
+      sr_number: '0641',
+      crm_ticket_id: 't1',
+    });
+    await expect(
+      service.remove(supervisor, removal('sup-1', [{ item_id: 'ont', serial_numbers: ['HWTC0001'] }]) as never),
+    ).rejects.toThrow(/Reverse that line/);
+  });
+
+  it('drops removed stock out of the balance', async () => {
+    const { service } = build({
+      moved: [
+        { holder: 'sup-1', item_id: 'cable', quantity: 10 },
+        { holder: 'sup-1', item_id: 'cable', quantity: 4, type: 'REMOVE' },
+      ],
+    });
+    const totals = await service.totals({ technicianIds: ['sup-1'] });
+    expect(totals[0]).toMatchObject({ removed: 4, in_hand: 6 });
   });
 });

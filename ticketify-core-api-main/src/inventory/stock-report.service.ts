@@ -48,7 +48,7 @@ export type StockMovementRow = {
   id: string;
   created_at: Date;
   batch_id: string;
-  type: 'Issue' | 'Return';
+  type: 'Issue' | 'Return' | 'Remove';
   technician_user_id: string;
   technician_name: string;
   /** Issue: who handed it over; return: who received it. "Store" when not a supervisor. */
@@ -64,13 +64,14 @@ export type StockMovementRow = {
   performed_by_name: string;
 };
 
-export type StockLogKind = 'STORE_ISSUE' | 'HANDOUT' | 'TAKE_BACK' | 'STORE_RETURN';
+export type StockLogKind = 'STORE_ISSUE' | 'HANDOUT' | 'TAKE_BACK' | 'STORE_RETURN' | 'REMOVED';
 
 export const STOCK_LOG_LABEL: Record<StockLogKind, string> = {
   STORE_ISSUE: 'Issued by store',
   HANDOUT: 'Handed to technician',
   TAKE_BACK: 'Taken back by supervisor',
   STORE_RETURN: 'Returned to store',
+  REMOVED: 'Removed',
 };
 
 export type StockLogLine = {
@@ -162,8 +163,14 @@ const LOG_COLUMNS: ReportColumn<StockLogExportRow>[] = [
 ];
 
 function logKind(type: StockMovementType, counterparty: string | null): StockLogKind {
+  if (type === 'REMOVE') return 'REMOVED';
   if (type === 'ISSUE') return counterparty ? 'HANDOUT' : 'STORE_ISSUE';
   return counterparty ? 'TAKE_BACK' : 'STORE_RETURN';
+}
+
+/** A store serial deletion is stored as quantity 0 so nobody's balance moves. Show it as one unit. */
+function shownQuantity(type: StockMovementType, quantity: number) {
+  return type === 'REMOVE' && quantity === 0 ? 1 : quantity;
 }
 
 @Injectable()
@@ -304,7 +311,7 @@ export class StockReportService {
     const itemIds = splitList(query.item_ids);
     if (itemIds.length) where.push({ item_id: { in: itemIds } });
     const type = query.type?.trim().toUpperCase();
-    if (type === 'ISSUE' || type === 'RETURN') where.push({ type: type as StockMovementType });
+    if (type === 'ISSUE' || type === 'RETURN' || type === 'REMOVE') where.push({ type: type as StockMovementType });
     const search = query.search?.trim();
     if (search) {
       where.push({
@@ -332,7 +339,7 @@ export class StockReportService {
       id: movement.id,
       created_at: movement.created_at,
       batch_id: movement.batch_id,
-      type: movement.type === 'ISSUE' ? 'Issue' : 'Return',
+      type: movement.type === 'ISSUE' ? 'Issue' : movement.type === 'REMOVE' ? 'Remove' : 'Return',
       technician_user_id: movement.technician_user_id,
       technician_name: names.get(movement.technician_user_id) ?? 'Unknown user',
       counterparty_name: movement.counterparty_user_id
@@ -340,7 +347,7 @@ export class StockReportService {
         : 'Store',
       item_code: movement.item.code,
       item_name: movement.item_name,
-      quantity: Number(movement.quantity),
+      quantity: shownQuantity(movement.type, Number(movement.quantity)),
       uom: movement.uom,
       serial_number: movement.serial_number,
       condition: movement.condition === 'FAULTY' ? 'Faulty' : movement.condition === 'GOOD' ? 'Good' : null,
@@ -366,7 +373,9 @@ export class StockReportService {
     const itemIds = splitList(query.item_ids);
     if (itemIds.length) where.push({ item_id: { in: itemIds } });
     const kind = query.type?.trim().toUpperCase() as StockLogKind | undefined;
-    if (kind && kind in STOCK_LOG_LABEL) {
+    if (kind === 'REMOVED') {
+      where.push({ type: 'REMOVE' });
+    } else if (kind && kind in STOCK_LOG_LABEL) {
       where.push({
         type: kind === 'STORE_ISSUE' || kind === 'HANDOUT' ? 'ISSUE' : 'RETURN',
         counterparty_user_id: kind === 'STORE_ISSUE' || kind === 'STORE_RETURN' ? null : { not: null },
@@ -412,13 +421,14 @@ export class StockReportService {
         const holder = nameOf(movement.technician_user_id);
         const other = nameOf(movement.counterparty_user_id);
         const request = requestByBatch.get(movement.batch_id);
+        const storeDeletion = movement.type === 'REMOVE' && Number(movement.quantity) === 0;
         entry = {
           batch_id: movement.batch_id,
           at: movement.created_at,
           kind: kindOf,
           kind_label: STOCK_LOG_LABEL[kindOf],
-          from_name: movement.type === 'ISSUE' ? other : holder,
-          to_name: movement.type === 'ISSUE' ? holder : other,
+          from_name: movement.type === 'REMOVE' ? (storeDeletion ? 'Store' : holder) : movement.type === 'ISSUE' ? other : holder,
+          to_name: movement.type === 'REMOVE' ? 'Removed' : movement.type === 'ISSUE' ? holder : other,
           performed_by_name: nameOf(movement.performed_by_user_id),
           reference: movement.reference,
           notes: movement.notes,
@@ -451,7 +461,7 @@ export class StockReportService {
         };
         entry.lines.push(line);
       }
-      const quantity = Number(movement.quantity);
+      const quantity = shownQuantity(movement.type, Number(movement.quantity));
       line.quantity = round2(line.quantity + quantity);
       if (movement.condition === 'FAULTY') line.faulty = round2(line.faulty + quantity);
       if (movement.serial_number) line.serials.push(movement.serial_number);
@@ -507,9 +517,11 @@ export class StockReportService {
       const lastHolder = issuedTo.get(unit.serial_number);
       return {
         serial_number: unit.serial_number,
+        item_id: unit.item_id,
         item_code: unit.item.code,
         item_name: unit.item.name,
         status: unit.status,
+        technician_user_id: unit.technician_user_id,
         technician_name: unit.technician_user_id ? names.get(unit.technician_user_id) ?? 'Unknown user' : null,
         last_issued_to: lastHolder ? names.get(lastHolder) ?? 'Unknown user' : null,
         crm_ticket_id: consumption?.crm_ticket_id ?? null,

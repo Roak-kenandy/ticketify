@@ -36,6 +36,7 @@ import {
 import {
   StockHandoverDto,
   StockIssueDto,
+  StockRemoveDto,
   StockRequestDto,
   StockReturnDto,
 } from './dto/stock.dto';
@@ -226,6 +227,14 @@ export class InventoryController {
   @Post('stock/take-back')
   takeBackStock(@Req() req: AuthedRequest, @Body() body: StockHandoverDto) {
     return this.stock.takeBack(req.user, body);
+  }
+
+  /** Wrong entry: a holder removes their own unused stock. The store can also remove a supervisor's unused issue, or a serial already in the store. */
+  @UseGuards(JwtGuard)
+  @Access([...STORE_EDIT, ...HOLDER_EDIT])
+  @Post('stock/remove')
+  removeStock(@Req() req: AuthedRequest, @Body() body: StockRemoveDto) {
+    return this.stock.remove(req.user, body);
   }
 
   @UseGuards(JwtGuard)

@@ -22,6 +22,7 @@ import {
   StockHandoverDto,
   StockIssueDto,
   StockLineDto,
+  StockRemoveDto,
   StockReturnDto,
   StockReturnLineDto,
 } from './dto/stock.dto';
@@ -44,6 +45,8 @@ export type StockTotals = {
   /** Supervisors: handed to technicians, and good items technicians gave back. */
   handed_out: number;
   taken_back: number;
+  /** Wrong entries taken off this holder's balance. A zero-quantity store deletion is not counted. */
+  removed: number;
   consumed: number;
   in_hand: number;
   last_issued_at: Date | null;
@@ -205,6 +208,7 @@ export class TechnicianStockService {
           returned_faulty: 0,
           handed_out: 0,
           taken_back: 0,
+          removed: 0,
           consumed: 0,
           in_hand: 0,
           last_issued_at: null,
@@ -224,6 +228,8 @@ export class TechnicianStockService {
         if (movement.type === 'ISSUE') {
           entry.issued = round2(entry.issued + quantity);
           entry.last_issued_at = latest(entry.last_issued_at, at);
+        } else if (movement.type === 'REMOVE') {
+          entry.removed = round2(entry.removed + quantity);
         } else {
           if (movement.condition === 'FAULTY') entry.returned_faulty = round2(entry.returned_faulty + quantity);
           else entry.returned_good = round2(entry.returned_good + quantity);
@@ -243,7 +249,13 @@ export class TechnicianStockService {
     }
     for (const entry of rows.values()) {
       entry.in_hand = round2(
-        entry.issued + entry.taken_back - entry.handed_out - entry.returned_good - entry.returned_faulty - entry.consumed,
+        entry.issued +
+          entry.taken_back -
+          entry.handed_out -
+          entry.returned_good -
+          entry.returned_faulty -
+          entry.removed -
+          entry.consumed,
       );
     }
     return [...rows.values()];
@@ -432,6 +444,69 @@ export class TechnicianStockService {
   }
 
   /**
+   * Deletes a wrong entry. A stock holder can remove only what they still hold.
+   * The store can remove a supervisor's unused issue, or a serial already back in the store.
+   * A serial on a ticket, or one a technician still holds, has to be reversed or taken back first.
+   */
+  async remove(actor: StockActor, dto: StockRemoveDto) {
+    const reason = dto.reason?.trim() ?? '';
+    if (reason.length < 3) {
+      throw new BadRequestException('Enter a reason for removing this stock.');
+    }
+    const asHolder = holderKind(actor.access) === 'SUPERVISOR';
+    const asStore = Boolean(actor.access?.store || actor.access?.full) && !asHolder;
+    if (!asHolder && !asStore) {
+      throw new ForbiddenException('You cannot remove stock.');
+    }
+    const batchId = `rmv:${dto.idempotency_key}`;
+    if (await this.batchExists(batchId)) {
+      return this.batch(batchId);
+    }
+    const lines = await this.prepare(dto.lines);
+
+    if (!dto.technician_user_id) {
+      if (!asStore) {
+        throw new ForbiddenException('You can only remove stock you hold.');
+      }
+      await this.prisma.$transaction(async (tx) => {
+        await this.removeStoreSerials(tx, actor, batchId, lines, reason);
+      });
+      await this.logSlip('STOCK_REMOVED', actor, actor.id, batchId, lines, undefined);
+      return this.batch(batchId);
+    }
+
+    if (asHolder && dto.technician_user_id !== actor.id) {
+      throw new ForbiddenException('You can only remove your own stock.');
+    }
+    const holder = await this.findHolder(dto.technician_user_id);
+    if (holder.kind !== 'SUPERVISOR') {
+      throw new BadRequestException('This stock is with a technician. Take it back before removing it.');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, [holder.id]);
+      await this.assertHolds(tx, holder, lines, {
+        holds: `${holder.name} only holds`,
+        missing: `is not held by ${holder.name}`,
+      });
+      const serials = lines.flatMap((line) => line.serials);
+      await this.assertNotPosted(tx, serials);
+      await this.writeMovements(tx, this.base(actor, batchId, 'REMOVE', holder.id, null, { notes: reason }), lines);
+      if (serials.length) {
+        const removed = await tx.serialUnit.deleteMany({
+          where: { serial_number: { in: serials }, status: 'WITH_SUPERVISOR', technician_user_id: holder.id },
+        });
+        if (removed.count !== serials.length) {
+          throw new ConflictException('This stock changed. Refresh and try again.');
+        }
+      }
+    });
+
+    await this.logSlip('STOCK_REMOVED', actor, holder.id, batchId, lines, undefined);
+    return this.batch(batchId);
+  }
+
+  /**
    * Called inside the ticket-posting transaction: the technician may only record
    * what they were handed and still hold.
    */
@@ -608,6 +683,88 @@ export class TechnicianStockService {
       if (unit.item_id !== line.item.id) {
         throw new ConflictException(`Serial ${unit.serial_number} belongs to a different item.`);
       }
+    }
+  }
+
+  /** A serial already recorded on a ticket stays until that line is reversed. */
+  private async assertNotPosted(
+    tx: Prisma.TransactionClient,
+    serials: string[],
+  ) {
+    if (!serials.length) return;
+    const installed = await tx.ticketInventoryConsumption.findFirst({
+      where: {
+        status: 'POSTED',
+        OR: serials.map((serial) => ({ serial_number: { equals: serial, mode: 'insensitive' as const } })),
+      },
+      select: { serial_number: true, sr_number: true, crm_ticket_id: true },
+    });
+    if (installed) {
+      throw new ConflictException(this.postedSerialMessage(installed));
+    }
+  }
+
+  private postedSerialMessage(installed: { serial_number: string | null; sr_number: string | null; crm_ticket_id: string }) {
+    const ticket = installed.sr_number ?? installed.crm_ticket_id;
+    return `Serial ${installed.serial_number} is on ticket ${ticket}. Reverse that line before removing it.`;
+  }
+
+  /** Serials that are already back in the store. Quantity items have no store balance to delete. */
+  private async removeStoreSerials(
+    tx: Prisma.TransactionClient,
+    actor: StockActor,
+    batchId: string,
+    lines: PreparedLine[],
+    reason: string,
+  ) {
+    if (lines.some((line) => !line.item.serialized)) {
+      throw new BadRequestException('Choose the supervisor who still holds that item.');
+    }
+    const serials = lines.flatMap((line) => line.serials);
+    const units = await tx.serialUnit.findMany({ where: { serial_number: { in: serials } } });
+    for (const serial of serials) {
+      const unit = units.find((candidate) => candidate.serial_number === serial);
+      const line = lines.find((candidate) => candidate.serials.includes(serial))!;
+      if (!unit) {
+        throw new BadRequestException(`Serial ${serial} is not in the store.`);
+      }
+      if (unit.status !== 'RETURNED' && unit.status !== 'FAULTY') {
+        throw new BadRequestException(
+          unit.status === 'CONSUMED'
+            ? `Serial ${serial} is on a ticket. Reverse that line before removing it.`
+            : unit.status === 'WITH_TECHNICIAN'
+              ? `Serial ${serial} is with a technician. Take it back before removing it.`
+              : `Serial ${serial} is still with a supervisor. Remove it from their stock.`,
+        );
+      }
+      if (unit.item_id !== line.item.id) {
+        throw new BadRequestException(`Serial ${serial} is not a ${line.item.name}.`);
+      }
+    }
+    await this.assertNotPosted(tx, serials);
+    const removed = await tx.serialUnit.deleteMany({
+      where: { serial_number: { in: serials }, status: { in: ['RETURNED', 'FAULTY'] } },
+    });
+    if (removed.count !== serials.length) {
+      throw new ConflictException('This stock changed. Refresh and try again.');
+    }
+    for (const line of lines) {
+      await tx.technicianStockMovement.createMany({
+        data: line.serials.map((serial) => ({
+          batch_id: batchId,
+          type: 'REMOVE' as const,
+          technician_user_id: actor.id,
+          counterparty_user_id: null,
+          item_id: line.item.id,
+          item_name: line.item.name,
+          quantity: new Prisma.Decimal(0),
+          uom: line.item.consumption_uom,
+          serial_number: serial,
+          reference: null,
+          notes: reason,
+          performed_by_user_id: actor.id,
+        })),
+      });
     }
   }
 
