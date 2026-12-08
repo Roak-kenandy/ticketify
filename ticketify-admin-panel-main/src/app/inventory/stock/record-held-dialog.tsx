@@ -83,7 +83,7 @@ export function RecordHeldDialog({
       toast.error("Add an item.");
       return;
     }
-    const payload = lines.map((line) => {
+    const payload: { item_id: string; quantity?: number; serial_numbers?: string[] }[] = lines.map((line) => {
       if (line.item.serialized) {
         const serials = line.serials
           .split(/[\s,]+/)
@@ -93,7 +93,11 @@ export function RecordHeldDialog({
       }
       return { item_id: line.item.id, quantity: Number(line.quantity) };
     });
-    if (payload.some((line) => ("serial_numbers" in line ? !line.serial_numbers.length : !(line.quantity > 0)))) {
+    if (
+      payload.some((line) =>
+        line.serial_numbers !== undefined ? line.serial_numbers.length === 0 : !(Number(line.quantity) > 0),
+      )
+    ) {
       toast.error("Enter a serial or a quantity for every item.");
       return;
     }
