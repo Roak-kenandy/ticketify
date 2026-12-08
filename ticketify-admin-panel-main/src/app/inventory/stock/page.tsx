@@ -35,6 +35,7 @@ import {
 } from "@/lib/inventory";
 import { IssueStockDialog, ReturnStockDialog } from "./stock-dialogs";
 import { RemoveStockDialog, type RemoveTarget } from "./remove-dialog";
+import { RecordHeldDialog } from "./record-held-dialog";
 import { HandoverDialog, RequestStockDialog, type HandoverMode } from "./supervisor-dialogs";
 import { StockLogTable } from "./stock-log-table";
 
@@ -48,6 +49,7 @@ const REQUEST_BADGE: Record<StockRequest["status"], "warning" | "success" | "sec
 
 function movementLabel(row: StockMovementRow) {
   if (row.type === "Remove") return "Removed";
+  if (row.counterparty_name === "Already held") return "Already held";
   const store = row.counterparty_name === "Store";
   if (row.type === "Issue") return store ? "Issued from store" : "Handed out";
   if (!store) return "Given back to supervisor";
@@ -99,6 +101,7 @@ export default function TechnicianStockPage() {
   const [dialog, setDialog] = React.useState<"issue" | "return" | null>(null);
   const [fulfilling, setFulfilling] = React.useState<StockRequest | null>(null);
   const [handover, setHandover] = React.useState<HandoverMode | null>(null);
+  const [recording, setRecording] = React.useState(false);
   const [removing, setRemoving] = React.useState<RemoveTarget | null>(null);
   const [requesting, setRequesting] = React.useState(false);
   const [page, setPage] = React.useState(1);
@@ -265,11 +268,15 @@ export default function TechnicianStockPage() {
   const defaultTechnician = technician === "all" ? undefined : technician;
   const canRemove = store || supervisor;
   function canRemoveHolding(row: StockSummaryRow) {
-    if (!(row.in_hand > 0) || kindOf.get(row.technician_user_id) !== "SUPERVISOR") return false;
+    if (!(row.in_hand > 0)) return false;
+    const kind = kindOf.get(row.technician_user_id);
+    if (kind === "TECHNICIAN") return supervisor;
+    if (kind !== "SUPERVISOR") return false;
     return supervisor ? row.technician_user_id === me : store;
   }
   function canRemoveSerial(row: SerialUnitRow) {
-    if (row.status === "WITH_TECHNICIAN" || row.status === "CONSUMED") return false;
+    if (row.status === "CONSUMED") return false;
+    if (row.status === "WITH_TECHNICIAN") return supervisor;
     if (row.status === "WITH_SUPERVISOR") return supervisor ? row.technician_user_id === me : store;
     return store && !supervisor;
   }
@@ -299,6 +306,10 @@ export default function TechnicianStockPage() {
               <Button variant="outline" onClick={() => setHandover("handout")}>
                 <ScanLine className="h-4 w-4" />
                 Hand out to technician
+              </Button>
+              <Button variant="outline" onClick={() => setRecording(true)}>
+                <PackagePlus className="h-4 w-4" />
+                Record existing stock
               </Button>
               <Button onClick={() => setDialog("issue")}>
                 <PackagePlus className="h-4 w-4" />
@@ -331,6 +342,10 @@ export default function TechnicianStockPage() {
               <Button onClick={() => setHandover("handout")}>
                 <ScanLine className="h-4 w-4" />
                 Hand out to technician
+              </Button>
+              <Button variant="outline" onClick={() => setRecording(true)}>
+                <PackagePlus className="h-4 w-4" />
+                Record existing stock
               </Button>
             </div>
           ) : null
@@ -678,7 +693,20 @@ export default function TechnicianStockPage() {
                             {canRemove && (
                               <TableCell className="whitespace-nowrap text-right">
                                 {canRemoveHolding(row) && (
-                                  <Button size="sm" variant="outline" onClick={() => setRemoving({ kind: "holding", row })}>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      setRemoving({
+                                        kind: "holding",
+                                        row,
+                                        serialStatus:
+                                          kindOf.get(row.technician_user_id) === "TECHNICIAN"
+                                            ? "WITH_TECHNICIAN"
+                                            : "WITH_SUPERVISOR",
+                                      })
+                                    }
+                                  >
                                     Remove
                                   </Button>
                                 )}
@@ -850,6 +878,12 @@ export default function TechnicianStockPage() {
         onDone={refresh}
       />
       <RequestStockDialog open={requesting} onClose={() => setRequesting(false)} onDone={refresh} />
+      <RecordHeldDialog
+        open={recording}
+        technicians={technicians}
+        onClose={() => setRecording(false)}
+        onDone={refresh}
+      />
       <RemoveStockDialog target={removing} onClose={() => setRemoving(null)} onDone={refresh} />
     </>
   );

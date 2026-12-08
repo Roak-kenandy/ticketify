@@ -10,6 +10,7 @@ import { formatQuantity, STOCK_LOG_KIND_LABEL, type StockLogEntry, type StockLog
 const KIND_BADGE: Record<StockLogKind, "brand" | "info" | "secondary" | "warning" | "destructive"> = {
   STORE_ISSUE: "brand",
   HANDOUT: "info",
+  ALREADY_HELD: "secondary",
   TAKE_BACK: "warning",
   STORE_RETURN: "secondary",
   REMOVED: "destructive",

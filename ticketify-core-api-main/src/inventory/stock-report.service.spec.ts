@@ -72,6 +72,14 @@ describe('StockReportService.log', () => {
     expect(service.logRows([entry])).toHaveLength(2);
   });
 
+  it('labels stock recorded as already held, apart from a store issue', async () => {
+    const { service } = build([
+      movement({ batch_id: 'hld:1', technician_user_id: 'tech-1', performed_by_user_id: 'sup-1', notes: 'Already held by the technician.' }),
+    ]);
+    const [entry] = await service.log({});
+    expect(entry).toMatchObject({ kind: 'ALREADY_HELD', from_name: 'Already held', to_name: 'Hassan' });
+  });
+
   it('names both sides of supervisor hand-outs and take-backs', async () => {
     const { service } = build([
       movement({ batch_id: 'hnd:1', technician_user_id: 'tech-1', counterparty_user_id: 'sup-1', performed_by_user_id: 'sup-1' }),

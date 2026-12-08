@@ -64,11 +64,12 @@ export type StockMovementRow = {
   performed_by_name: string;
 };
 
-export type StockLogKind = 'STORE_ISSUE' | 'HANDOUT' | 'TAKE_BACK' | 'STORE_RETURN' | 'REMOVED';
+export type StockLogKind = 'STORE_ISSUE' | 'HANDOUT' | 'ALREADY_HELD' | 'TAKE_BACK' | 'STORE_RETURN' | 'REMOVED';
 
 export const STOCK_LOG_LABEL: Record<StockLogKind, string> = {
   STORE_ISSUE: 'Issued by store',
   HANDOUT: 'Handed to technician',
+  ALREADY_HELD: 'Already held',
   TAKE_BACK: 'Taken back by supervisor',
   STORE_RETURN: 'Returned to store',
   REMOVED: 'Removed',
@@ -162,8 +163,9 @@ const LOG_COLUMNS: ReportColumn<StockLogExportRow>[] = [
   { header: 'Notes', value: (row) => row.notes },
 ];
 
-function logKind(type: StockMovementType, counterparty: string | null): StockLogKind {
+function logKind(type: StockMovementType, counterparty: string | null, batchId = ''): StockLogKind {
   if (type === 'REMOVE') return 'REMOVED';
+  if (type === 'ISSUE' && !counterparty && batchId.startsWith('hld:')) return 'ALREADY_HELD';
   if (type === 'ISSUE') return counterparty ? 'HANDOUT' : 'STORE_ISSUE';
   return counterparty ? 'TAKE_BACK' : 'STORE_RETURN';
 }
@@ -342,9 +344,11 @@ export class StockReportService {
       type: movement.type === 'ISSUE' ? 'Issue' : movement.type === 'REMOVE' ? 'Remove' : 'Return',
       technician_user_id: movement.technician_user_id,
       technician_name: names.get(movement.technician_user_id) ?? 'Unknown user',
-      counterparty_name: movement.counterparty_user_id
-        ? names.get(movement.counterparty_user_id) ?? 'Unknown user'
-        : 'Store',
+      counterparty_name: movement.batch_id.startsWith('hld:')
+        ? 'Already held'
+        : movement.counterparty_user_id
+          ? names.get(movement.counterparty_user_id) ?? 'Unknown user'
+          : 'Store',
       item_code: movement.item.code,
       item_name: movement.item_name,
       quantity: shownQuantity(movement.type, Number(movement.quantity)),
@@ -375,10 +379,14 @@ export class StockReportService {
     const kind = query.type?.trim().toUpperCase() as StockLogKind | undefined;
     if (kind === 'REMOVED') {
       where.push({ type: 'REMOVE' });
+    } else if (kind === 'ALREADY_HELD') {
+      where.push({ type: 'ISSUE', counterparty_user_id: null, batch_id: { startsWith: 'hld:' } });
+    } else if (kind === 'STORE_ISSUE') {
+      where.push({ type: 'ISSUE', counterparty_user_id: null, NOT: { batch_id: { startsWith: 'hld:' } } });
     } else if (kind && kind in STOCK_LOG_LABEL) {
       where.push({
-        type: kind === 'STORE_ISSUE' || kind === 'HANDOUT' ? 'ISSUE' : 'RETURN',
-        counterparty_user_id: kind === 'STORE_ISSUE' || kind === 'STORE_RETURN' ? null : { not: null },
+        type: kind === 'HANDOUT' ? 'ISSUE' : 'RETURN',
+        counterparty_user_id: kind === 'STORE_RETURN' ? null : { not: null },
       });
     }
     const search = query.search?.trim();
@@ -417,9 +425,9 @@ export class StockReportService {
     for (const movement of movements) {
       let entry = entries.get(movement.batch_id);
       if (!entry) {
-        const kindOf = logKind(movement.type, movement.counterparty_user_id);
+        const kindOf = logKind(movement.type, movement.counterparty_user_id, movement.batch_id);
         const holder = nameOf(movement.technician_user_id);
-        const other = nameOf(movement.counterparty_user_id);
+        const other = kindOf === 'ALREADY_HELD' ? 'Already held' : nameOf(movement.counterparty_user_id);
         const request = requestByBatch.get(movement.batch_id);
         const storeDeletion = movement.type === 'REMOVE' && Number(movement.quantity) === 0;
         entry = {

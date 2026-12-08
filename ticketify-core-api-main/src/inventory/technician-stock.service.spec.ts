@@ -232,6 +232,40 @@ describe('TechnicianStockService', () => {
     ).rejects.toThrow(/you only hold 150 Meter/);
   });
 
+  it('records an ONT the technician already has without taking it from the supervisor', async () => {
+    const { service, movements, tx, audit } = build();
+    await service.recordHeld(supervisor, slip('tech-1', [{ item_id: 'ont', serial_numbers: ['HWTC0001'] }], { notes: 'On the van' }) as never);
+    expect(movements).toEqual([
+      expect.objectContaining({
+        type: 'ISSUE',
+        technician_user_id: 'tech-1',
+        counterparty_user_id: null,
+        serial_number: 'HWTC0001',
+        notes: 'Already held by the technician. On the van',
+      }),
+    ]);
+    expect(tx.serialUnit.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ create: expect.objectContaining({ status: 'WITH_TECHNICIAN', technician_user_id: 'tech-1' }) }),
+    );
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'STOCK_RECORDED' }));
+  });
+
+  it('refuses to record a serial someone already holds', async () => {
+    const { service } = build({
+      units: [{ serial_number: 'HWTC0001', item_id: 'ont', status: 'WITH_SUPERVISOR', technician_user_id: 'sup-1' }],
+    });
+    await expect(
+      service.recordHeld(supervisor, slip('tech-1', [{ item_id: 'ont', serial_numbers: ['HWTC0001'] }]) as never),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('only supervisors record stock a technician already holds', async () => {
+    const { service } = build();
+    await expect(
+      service.recordHeld(staff, slip('tech-1', [{ item_id: 'cable', quantity: 1 }]) as never),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('only supervisors hand out stock', async () => {
     const { service } = build();
     await expect(
@@ -322,6 +356,20 @@ describe('TechnicianStockService', () => {
       expect.objectContaining({ where: expect.objectContaining({ status: 'WITH_SUPERVISOR', technician_user_id: 'sup-1' }) }),
     );
     expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'STOCK_REMOVED' }));
+  });
+
+  it('lets a supervisor remove stock directly from a technician', async () => {
+    const { service, movements, tx } = build({
+      moved: [{ holder: 'tech-1', from: 'sup-1', item_id: 'cable', quantity: 8 }],
+      units: [{ serial_number: 'HWTC0001', item_id: 'ont', status: 'WITH_TECHNICIAN', technician_user_id: 'tech-1' }],
+    });
+    await service.remove(supervisor, removal('tech-1', [{ item_id: 'ont', serial_numbers: ['HWTC0001'] }]) as never);
+    expect(movements).toEqual([
+      expect.objectContaining({ type: 'REMOVE', technician_user_id: 'tech-1', serial_number: 'HWTC0001', notes: 'Typed the wrong item' }),
+    ]);
+    expect(tx.serialUnit.deleteMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: 'WITH_TECHNICIAN', technician_user_id: 'tech-1' }) }),
+    );
   });
 
   it('lets the store remove a supervisor issue, and refuses stock a technician still holds', async () => {

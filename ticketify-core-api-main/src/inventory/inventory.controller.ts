@@ -221,6 +221,14 @@ export class InventoryController {
     return this.stock.handOut(req.user, body);
   }
 
+  /** Items a technician already has, recorded onto their stock without taking them from the supervisor. */
+  @UseGuards(JwtGuard)
+  @Access(HOLDER_EDIT)
+  @Post('stock/record-held')
+  recordHeldStock(@Req() req: AuthedRequest, @Body() body: StockHandoverDto) {
+    return this.stock.recordHeld(req.user, body);
+  }
+
   /** Technician → supervisor (unused, good items). */
   @UseGuards(JwtGuard)
   @Access(HOLDER_EDIT)
@@ -229,7 +237,7 @@ export class InventoryController {
     return this.stock.takeBack(req.user, body);
   }
 
-  /** Wrong entry: a holder removes their own unused stock. The store can also remove a supervisor's unused issue, or a serial already in the store. */
+  /** Wrong entry: a supervisor removes their own unused stock or a technician's. The store can also remove a supervisor's unused issue, or a serial already in the store. */
   @UseGuards(JwtGuard)
   @Access([...STORE_EDIT, ...HOLDER_EDIT])
   @Post('stock/remove')

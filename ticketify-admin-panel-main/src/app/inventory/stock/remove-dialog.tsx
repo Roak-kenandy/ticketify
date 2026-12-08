@@ -24,7 +24,7 @@ import {
 } from "@/lib/inventory";
 
 export type RemoveTarget =
-  | { kind: "holding"; row: StockSummaryRow }
+  | { kind: "holding"; row: StockSummaryRow; serialStatus: "WITH_SUPERVISOR" | "WITH_TECHNICIAN" }
   | { kind: "serial"; row: SerialUnitRow };
 
 /** Removes a wrong entry from the caller's own stock, or from the store when the caller is inventory. */
@@ -45,7 +45,8 @@ export function RemoveStockDialog({
   const [busy, setBusy] = React.useState(false);
   const key = React.useRef("");
 
-  const holding = target?.kind === "holding" ? target.row : null;
+  const holdingTarget = target?.kind === "holding" ? target : null;
+  const holding = holdingTarget?.row ?? null;
   const serial = target?.kind === "serial" ? target.row : null;
   const serialized = Boolean(holding?.serialized || serial);
 
@@ -63,13 +64,13 @@ export function RemoveStockDialog({
         `/inventory/stock/serials${buildQuery({
           technician_ids: holding.technician_user_id,
           item_ids: holding.item_id,
-          status: "WITH_SUPERVISOR",
+          status: holdingTarget.serialStatus,
         })}`,
       )
       .then((response) => setSerials(response.data ?? []))
       .catch(() => setSerials([]))
       .finally(() => setLoadingSerials(false));
-  }, [target, holding, serial]);
+  }, [target, holding, holdingTarget, serial]);
 
   function toggle(value: string) {
     setPicked((current) => (current.includes(value) ? current.filter((item) => item !== value) : [...current, value]));
@@ -83,7 +84,9 @@ export function RemoveStockDialog({
       toast.error("Enter a reason.");
       return;
     }
-    const holderId = holding?.technician_user_id ?? (serial?.status === "WITH_SUPERVISOR" ? serial.technician_user_id : null);
+    const holderId =
+      holding?.technician_user_id ??
+      (serial?.status === "WITH_SUPERVISOR" || serial?.status === "WITH_TECHNICIAN" ? serial.technician_user_id : null);
     const itemId = holding?.item_id ?? serial?.item_id;
     if (!itemId) return;
 
@@ -123,9 +126,11 @@ export function RemoveStockDialog({
   }
 
   const title = serial
-    ? serial.status === "WITH_SUPERVISOR"
-      ? "Remove this serial"
-      : "Remove this serial from the store"
+    ? serial.status === "WITH_TECHNICIAN"
+      ? "Remove this serial from the technician"
+      : serial.status === "WITH_SUPERVISOR"
+        ? "Remove this serial"
+        : "Remove this serial from the store"
     : "Remove stock";
 
   return (

@@ -409,6 +409,53 @@ export class TechnicianStockService {
     return this.batch(batchId);
   }
 
+  /**
+   * Records items a technician already has. Nothing is taken from the supervisor's stock.
+   * A serial already held, installed, or returned as faulty is refused.
+   */
+  async recordHeld(actor: StockActor, dto: StockHandoverDto) {
+    const supervisor = await this.actingSupervisor(actor);
+    const technician = await this.findHolder(dto.technician_user_id, 'TECHNICIAN');
+    const batchId = `hld:${dto.idempotency_key}`;
+    if (await this.batchExists(batchId)) {
+      return this.batch(batchId);
+    }
+    const lines = await this.prepare(dto.lines);
+    const extra = dto.notes?.trim();
+    const notes = extra ? `Already held by the technician. ${extra}` : 'Already held by the technician.';
+
+    await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, [technician.id, supervisor.id]);
+      await this.assertInStore(tx, lines);
+      await this.writeMovements(
+        tx,
+        this.base(actor, batchId, 'ISSUE', technician.id, null, { reference: dto.reference, notes }),
+        lines,
+      );
+      for (const serial of lines.flatMap((line) => line.serials)) {
+        const line = lines.find((candidate) => candidate.serials.includes(serial))!;
+        await tx.serialUnit.upsert({
+          where: { serial_number: serial },
+          create: {
+            serial_number: serial,
+            item_id: line.item.id,
+            status: HELD_STATUS.TECHNICIAN,
+            technician_user_id: technician.id,
+          },
+          update: {
+            status: HELD_STATUS.TECHNICIAN,
+            technician_user_id: technician.id,
+            consumption_id: null,
+            issued_at: new Date(),
+          },
+        });
+      }
+    });
+
+    await this.logSlip('STOCK_RECORDED', actor, technician.id, batchId, lines, dto.reference);
+    return this.batch(batchId);
+  }
+
   /** Technician → supervisor: unused, good items go back into the supervisor's stock. */
   async takeBack(actor: StockActor, dto: StockHandoverDto) {
     const supervisor = await this.actingSupervisor(actor);
@@ -444,9 +491,10 @@ export class TechnicianStockService {
   }
 
   /**
-   * Deletes a wrong entry. A stock holder can remove only what they still hold.
+   * Deletes a wrong entry. A supervisor can remove stock they hold, or stock a technician holds.
    * The store can remove a supervisor's unused issue, or a serial already back in the store.
-   * A serial on a ticket, or one a technician still holds, has to be reversed or taken back first.
+   * A serial on a ticket stays until that line is reversed. The store still takes a technician's
+   * stock back before deleting it.
    */
   async remove(actor: StockActor, dto: StockRemoveDto) {
     const reason = dto.reason?.trim() ?? '';
@@ -476,13 +524,27 @@ export class TechnicianStockService {
     }
 
     if (asHolder && dto.technician_user_id !== actor.id) {
-      throw new ForbiddenException('You can only remove your own stock.');
+      const target = await this.findHolder(dto.technician_user_id).catch(() => null);
+      if (!target || target.kind !== 'TECHNICIAN') {
+        throw new ForbiddenException('You can only remove your own stock.');
+      }
+      return this.removeHeld(actor, batchId, target, lines, reason);
     }
     const holder = await this.findHolder(dto.technician_user_id);
-    if (holder.kind !== 'SUPERVISOR') {
+    if (!asHolder && holder.kind !== 'SUPERVISOR') {
       throw new BadRequestException('This stock is with a technician. Take it back before removing it.');
     }
+    return this.removeHeld(actor, batchId, holder, lines, reason);
+  }
 
+  /** Takes unused stock off a supervisor or a technician and deletes those serials. */
+  private async removeHeld(
+    actor: StockActor,
+    batchId: string,
+    holder: Holder,
+    lines: PreparedLine[],
+    reason: string,
+  ) {
     await this.prisma.$transaction(async (tx) => {
       await this.lock(tx, [holder.id]);
       await this.assertHolds(tx, holder, lines, {
@@ -494,7 +556,11 @@ export class TechnicianStockService {
       await this.writeMovements(tx, this.base(actor, batchId, 'REMOVE', holder.id, null, { notes: reason }), lines);
       if (serials.length) {
         const removed = await tx.serialUnit.deleteMany({
-          where: { serial_number: { in: serials }, status: 'WITH_SUPERVISOR', technician_user_id: holder.id },
+          where: {
+            serial_number: { in: serials },
+            status: HELD_STATUS[holder.kind],
+            technician_user_id: holder.id,
+          },
         });
         if (removed.count !== serials.length) {
           throw new ConflictException('This stock changed. Refresh and try again.');

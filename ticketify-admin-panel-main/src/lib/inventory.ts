@@ -101,11 +101,12 @@ export type StockSummary = {
   totals: { technicians: number; technicians_holding: number; items: number; overdrawn: number };
 };
 
-export type StockLogKind = "STORE_ISSUE" | "HANDOUT" | "TAKE_BACK" | "STORE_RETURN" | "REMOVED";
+export type StockLogKind = "STORE_ISSUE" | "HANDOUT" | "ALREADY_HELD" | "TAKE_BACK" | "STORE_RETURN" | "REMOVED";
 
 export const STOCK_LOG_KIND_LABEL: Record<StockLogKind, string> = {
   STORE_ISSUE: "Issued by store",
   HANDOUT: "Handed to technician",
+  ALREADY_HELD: "Already held",
   TAKE_BACK: "Taken back by supervisor",
   STORE_RETURN: "Returned to store",
   REMOVED: "Removed",

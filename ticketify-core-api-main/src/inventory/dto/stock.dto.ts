@@ -122,7 +122,7 @@ export class StockRequestDto {
   notes?: string;
 }
 
-/** Removes unused stock. A holder can name only themselves. The store can name a supervisor, or omit the holder to delete a serial already back in the store. */
+/** Removes unused stock. A supervisor can name themselves or a technician. The store can name a supervisor, or omit the holder to delete a serial already back in the store. */
 export class StockRemoveDto {
   @IsOptional()
   @IsString()
