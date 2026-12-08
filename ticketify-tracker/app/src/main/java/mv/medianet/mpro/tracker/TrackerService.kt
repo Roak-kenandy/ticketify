@@ -11,7 +11,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.location.Location
+import android.os.CancellationSignal
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.BatteryManager
@@ -42,6 +47,15 @@ class TrackerService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastLocation: Location? = null
     private var lastPostElapsed = 0L
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var cellCallback: ConnectivityManager.NetworkCallback? = null
+    private var cellOpen = false
+    private var cellDenied = false
+    private var waitingForNetwork = false
+    private var loggedWait = false
+    private var lastWaitLogElapsed = 0L
+    private var postSerial = 0
+    private val failedRoutes = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** LocationManager does not deliver again while the phone is still, so this asks on a fixed cadence. */
     private val tick = object : Runnable {
@@ -71,6 +85,8 @@ class TrackerService : Service() {
     override fun onDestroy() {
         main.removeCallbacks(tick)
         removeUpdates()
+        unwatchNetwork()
+        releaseCell()
         wakeLock?.let { if (it.isHeld) it.release() }
         io.shutdownNow()
         super.onDestroy()
@@ -93,13 +109,18 @@ class TrackerService : Service() {
             finish()
             return
         }
+        val fresh = listener == null
         prefs.enabled = true
         acquireWakeLock()
         requestUpdates()
+        watchNetwork()
+        ResumeTrackerJob.schedule(this)
         main.removeCallbacks(tick)
         main.post(tick)
-        StatusLog.append(this, "Tracking on. A point is sent about every 15 seconds.")
-        promote("Sharing location")
+        if (fresh) {
+            StatusLog.append(this, "Tracking on. A point is sent about every 15 seconds, including after the network returns.")
+        }
+        promote(if (waitingForNetwork) WAITING_TEXT else "Sharing location")
     }
 
     private fun requestStop() {
@@ -116,7 +137,7 @@ class TrackerService : Service() {
         val fields = fields(lastLocation, event = "stopped")
         try {
             io.execute {
-                val result = Poster.post(prefs.serverUrl, fields)
+                val result = postAcrossNetworks(prefs.serverUrl, fields).result
                 main.post {
                     when {
                         result.error != null -> {
@@ -127,11 +148,13 @@ class TrackerService : Service() {
                         }
                         result.code == 200 -> {
                             Prefs(this).enabled = false
+                            ResumeTrackerJob.cancel(this)
                             StatusLog.append(this, "Stop accepted. Dispatch marked location off.")
                             finish()
                         }
                         result.code == 404 -> {
                             Prefs(this).enabled = false
+                            ResumeTrackerJob.cancel(this)
                             StatusLog.append(this, "Device id is not registered. Stopped locally. Dispatch has no such device.")
                             finish()
                         }
@@ -162,40 +185,57 @@ class TrackerService : Service() {
         lastLocation = location
         val prefs = Prefs(this)
         val payload = fields(location, event = null)
+        val serial = ++postSerial
+        Poster.cancel()
         try {
             io.execute {
-                val result = Poster.post(prefs.serverUrl, payload)
-                main.post { onFixResult(location, payload, result) }
+                val sent = postAcrossNetworks(prefs.serverUrl, payload)
+                main.post {
+                    if (serial != postSerial) {
+                        return@post
+                    }
+                    onFixResult(location, payload, sent.result, sent.route)
+                }
             }
         } catch (_: RejectedExecutionException) {
             lastPostElapsed = 0L
         }
     }
 
-    private fun onFixResult(location: Location, payload: Map<String, String>, result: PostResult) {
+    private fun onFixResult(location: Location, payload: Map<String, String>, result: PostResult, route: String) {
         if (stopping.get()) {
             return
         }
         val moving = payload["is_moving"] ?: "unknown"
-        val summary = "acc=${location.accuracy.toInt()}m batt=${payload["batt"] ?: "?"} charge=${payload["charge"] ?: "?"} moving=$moving"
+        val summary = "acc=${location.accuracy.toInt()}m batt=${payload["batt"] ?: "?"} charge=${payload["charge"] ?: "?"} moving=$moving via=$route"
         when {
             result.error != null -> {
                 lastPostElapsed = 0L
-                StatusLog.append(this, "Upload failed ($summary): ${result.error}")
+                noteOffline(result.error)
             }
             result.code == 200 -> {
+                val resumed = waitingForNetwork
+                waitingForNetwork = false
+                loggedWait = false
+                if (route == "wifi") {
+                    releaseCell()
+                }
                 StatusLog.append(this, "Location accepted $summary http=200")
+                if (resumed) {
+                    StatusLog.append(this, "Network is back. Location is reaching dispatch again.")
+                }
                 promote("Sharing location")
                 acquireWakeLock()
             }
             result.code == 404 -> {
                 Prefs(this).enabled = false
+                ResumeTrackerJob.cancel(this)
                 StatusLog.append(this, "Device id is not registered. Tracking stopped. http=404")
                 finish()
             }
             else -> {
                 lastPostElapsed = 0L
-                StatusLog.append(this, "Upload failed $summary http=${result.code}")
+                noteOffline("HTTP ${result.code}")
             }
         }
     }
@@ -208,7 +248,12 @@ class TrackerService : Service() {
         if (location != null) {
             map["lat"] = location.latitude.toString()
             map["lon"] = location.longitude.toString()
-            map["timestamp"] = (location.time / 1000L).toString()
+            val recordedMs = if (System.currentTimeMillis() - location.time > 30_000L) {
+                System.currentTimeMillis()
+            } else {
+                location.time
+            }
+            map["timestamp"] = (recordedMs / 1000L).toString()
             map["accuracy"] = location.accuracy.toString()
             val moving = location.hasSpeed() && location.speed > MOVING_SPEED_MPS
             map["is_moving"] = moving.toString()
@@ -266,18 +311,33 @@ class TrackerService : Service() {
         }
     }
 
+    /**
+     * Posts the point already on the phone, then asks for a fresher one.
+     * getCurrentLocation often never calls back while the app is in the background after a network
+     * loss. Waiting on that callback is what left dispatch dark from 11:10 until the app was opened.
+     */
     private fun pullLocation() {
         val manager = getSystemService(LocationManager::class.java)
         val provider = provider(manager) ?: return
+        val cached = newest(manager) ?: lastLocation
+        if (cached != null) {
+            lastLocation = cached
+            if (hasNetwork()) {
+                submitFix(cached)
+            }
+        }
         if (Build.VERSION.SDK_INT < 30) {
-            lastLocation?.let { submitFix(it) }
             return
         }
+        val signal = CancellationSignal()
+        main.postDelayed({ if (!signal.isCanceled) signal.cancel() }, FRESH_FIX_MS)
         try {
-            manager.getCurrentLocation(provider, null, mainExecutor) { location ->
-                val fix = location ?: lastLocation
-                if (fix != null) {
-                    submitFix(fix)
+            manager.getCurrentLocation(provider, signal, mainExecutor) { location ->
+                if (location != null) {
+                    lastLocation = location
+                    if (hasNetwork()) {
+                        submitFix(location)
+                    }
                 }
             }
         } catch (err: SecurityException) {
@@ -286,6 +346,74 @@ class TrackerService : Service() {
             finish()
         }
     }
+
+    private fun newest(manager: LocationManager): Location? {
+        val fused = if (Build.VERSION.SDK_INT >= 31 && manager.allProviders.contains(LocationManager.FUSED_PROVIDER)) {
+            runCatching { manager.getLastKnownLocation(LocationManager.FUSED_PROVIDER) }.getOrNull()
+        } else {
+            null
+        }
+        return listOfNotNull(
+            fused,
+            runCatching { manager.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull(),
+            runCatching { manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull(),
+            lastLocation,
+        ).maxByOrNull { it.time }
+    }
+
+    private data class Route(val network: Network, val name: String, val key: String, val validated: Boolean, val failedAt: Long)
+
+    private data class Sent(val result: PostResult, val route: String)
+
+    /**
+     * Wi-Fi often stays the default network after mobile data is switched on, even when Wi-Fi cannot
+     * reach dispatch. Try each real network, and remember one that just failed so the next point uses the other.
+     */
+    private fun rankedNetworks(): List<Route> {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val now = SystemClock.elapsedRealtime()
+        return manager.getAllNetworks().mapNotNull { network ->
+            val caps = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                return@mapNotNull null
+            }
+            val name = when {
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
+                else -> return@mapNotNull null
+            }
+            val key = "$name:$network"
+            Route(
+                network,
+                name,
+                key,
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                failedRoutes[key] ?: 0L,
+            )
+        }.sortedWith(compareBy<Route> { it.failedAt != 0L && now - it.failedAt < ROUTE_HOLD_MS }.thenByDescending { it.validated })
+    }
+
+    private fun postAcrossNetworks(url: String, payload: Map<String, String>): Sent {
+        val routes = rankedNetworks()
+        if (routes.isEmpty()) {
+            return Sent(Poster.post(url, payload, null, 8_000), "none")
+        }
+        var last = Sent(PostResult(0, "", "no network"), "none")
+        for (route in routes) {
+            val result = Poster.post(url, payload, route.network, 7_000)
+            last = Sent(result, route.name)
+            if (result.code == 200 || result.code == 404) {
+                failedRoutes.remove(route.key)
+                return last
+            }
+            failedRoutes[route.key] = SystemClock.elapsedRealtime()
+        }
+        return last
+    }
+
+    private fun hasNetwork(): Boolean = rankedNetworks().isNotEmpty()
 
     private fun provider(manager: LocationManager): String? {
         val fused = Build.VERSION.SDK_INT >= 31 && manager.allProviders.contains(LocationManager.FUSED_PROVIDER)
@@ -299,6 +427,126 @@ class TrackerService : Service() {
             return LocationManager.NETWORK_PROVIDER
         }
         return null
+    }
+
+    private fun noteOffline(reason: String) {
+        waitingForNetwork = true
+        promote(WAITING_TEXT)
+        val now = SystemClock.elapsedRealtime()
+        if (!loggedWait || now - lastWaitLogElapsed > 60_000L) {
+            loggedWait = true
+            lastWaitLogElapsed = now
+            StatusLog.append(this, "No network ($reason). The latest point will send when Wi-Fi or mobile data returns.")
+        }
+        requestCell()
+    }
+
+    /** Ask Android to bring up the data SIM even while Wi-Fi is still the default network. */
+    private fun requestCell() {
+        if (cellCallback != null || cellDenied || stopping.get()) {
+            return
+        }
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                main.post {
+                    failedRoutes.keys.filter { it.startsWith("mobile:") }.forEach { failedRoutes.remove(it) }
+                    if (!stopping.get() && cellOpen) {
+                        deliverCached()
+                    }
+                }
+            }
+
+            override fun onUnavailable() {
+                main.post {
+                    if (!cellOpen || stopping.get()) {
+                        return@post
+                    }
+                    cellOpen = false
+                    cellCallback = null
+                    StatusLog.append(
+                        this@TrackerService,
+                        "Mobile data did not connect. The data SIM has no signal, or data is off. Wi-Fi has to reach dispatch.",
+                    )
+                }
+            }
+        }
+        cellOpen = true
+        cellCallback = callback
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        try {
+            getSystemService(ConnectivityManager::class.java).requestNetwork(request, callback, 20_000)
+        } catch (err: SecurityException) {
+            cellOpen = false
+            cellCallback = null
+            cellDenied = true
+            StatusLog.append(this, "Could not ask for mobile data: ${err.message}")
+        }
+    }
+
+    private fun releaseCell() {
+        val callback = cellCallback ?: return
+        cellOpen = false
+        cellCallback = null
+        try {
+            getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback)
+        } catch (_: IllegalArgumentException) {
+            // Already finished.
+        }
+    }
+
+    private fun deliverCached() {
+        Poster.cancel()
+        lastPostElapsed = 0L
+        pullLocation()
+    }
+
+    private fun watchNetwork() {
+        if (networkCallback != null) {
+            return
+        }
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                main.post {
+                    if (stopping.get() || !waitingForNetwork) {
+                        return@post
+                    }
+                    deliverCached()
+                }
+            }
+
+            override fun onLost(network: Network) {
+                main.post {
+                    if (stopping.get()) {
+                        return@post
+                    }
+                    Poster.cancel()
+                    lastPostElapsed = 0L
+                    if (rankedNetworks().isEmpty()) {
+                        noteOffline("connection lost")
+                    } else if (waitingForNetwork) {
+                        deliverCached()
+                    }
+                }
+            }
+        }
+        networkCallback = callback
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        getSystemService(ConnectivityManager::class.java).registerNetworkCallback(request, callback)
+    }
+
+    private fun unwatchNetwork() {
+        val callback = networkCallback ?: return
+        networkCallback = null
+        try {
+            getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback)
+        } catch (_: IllegalArgumentException) {
+            // Already unregistered.
+        }
     }
 
     private fun removeUpdates() {
@@ -360,6 +608,8 @@ class TrackerService : Service() {
     private fun finish() {
         main.removeCallbacks(tick)
         removeUpdates()
+        unwatchNetwork()
+        releaseCell()
         wakeLock?.let { if (it.isHeld) it.release() }
         stopping.set(false)
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -377,7 +627,10 @@ class TrackerService : Service() {
         private const val NOTIFICATION_ID = 41
         private const val INTERVAL_MS = 15_000L
         private const val MIN_GAP_MS = 12_000L
+        private const val FRESH_FIX_MS = 8_000L
+        private const val ROUTE_HOLD_MS = 60_000L
         private const val WAKE_MS = 12 * 60 * 60 * 1000L
         private const val MOVING_SPEED_MPS = 0.8f
+        private const val WAITING_TEXT = "No network — will send when connected"
     }
 }

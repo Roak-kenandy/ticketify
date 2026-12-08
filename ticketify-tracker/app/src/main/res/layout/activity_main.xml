@@ -23,7 +23,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Use the server URL and device identifier from mPro. Switching off tells dispatch before tracking stops. If that send fails, tracking stays on."
+            android:text="Use the server URL and device identifier from mPro. Switching off tells dispatch before tracking stops. If that send fails, tracking stays on. With no Wi-Fi or mobile data, the latest point is sent when a connection returns."
             android:textColor="#475569"
             android:textSize="14sp" />
 

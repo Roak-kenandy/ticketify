@@ -94,6 +94,9 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         render()
+        if (Prefs(this).enabled && hasFineLocation()) {
+            startTracking()
+        }
     }
 
     override fun onStop() {
