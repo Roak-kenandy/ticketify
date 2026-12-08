@@ -87,7 +87,10 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
     string,
     { at: number; value: FmsTicketDetail }
   >();
-  private readonly htmlCache = new Map<string, { at: number; html: string }>();
+  private readonly htmlCache = new Map<
+    string,
+    { at: number; html: string; session: string }
+  >();
   private listCache: { at: number; summaries: FmsTicketSummary[] } | null =
     null;
   private activeRequests = 0;
@@ -263,6 +266,8 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
         );
       }
       this.loginAt = Date.now();
+      // Ticket pages carry the previous session's security token.
+      this.htmlCache.clear();
       this.logger.log(
         `FMS session established as ${email} (cookies: ${[...this.cookies.keys()].join(',')})`,
       );
@@ -730,18 +735,10 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
     userId: string,
     comment: string,
   ): Promise<void> {
-    await this.ensureSession();
-    const token = await this.csrfForTicket(ticketId);
-    const body = new URLSearchParams({
-      _token: token,
+    const res = await this.postCsrfForm(ticketId, '/tickets/post_user_assign', {
       ticket_id: ticketId,
       user_id: userId,
       comment,
-    });
-    const res = await this.request('POST', '/tickets/post_user_assign', {
-      body,
-      form: true,
-      redirect: 'manual',
     });
     this.invalidateTicket(ticketId, { list: true });
     if (
@@ -760,22 +757,19 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
     comment: string,
     authorEmail?: string | null,
   ): Promise<void> {
-    await this.ensureSession();
-    const token = await this.csrfForTicket(ticketId);
     const author = await this.fmsUserIdForEmail(authorEmail);
-    const body = new URLSearchParams({
-      _token: token,
+    const fields: Record<string, string> = {
       ticket_id: ticketId,
       comment: signFmsComment(comment, authorEmail),
       comment_type: 'internal',
-    });
+    };
     // comment_info has no user field. FMS otherwise stamps the shared login.
-    if (author) body.set('user_id', author);
-    const res = await this.request('POST', '/tickets/comment_info', {
-      body,
-      form: true,
-      redirect: 'manual',
-    });
+    if (author) fields.user_id = author;
+    const res = await this.postCsrfForm(
+      ticketId,
+      '/tickets/comment_info',
+      fields,
+    );
     // Comments do not change the My Tickets table — keep the warm list cache.
     this.invalidateTicket(ticketId);
     if (
@@ -795,20 +789,16 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
     closingSubComment: string,
     comment: string,
   ): Promise<void> {
-    await this.ensureSession();
-    const token = await this.csrfForTicket(ticketId);
-    const body = new URLSearchParams({
-      _token: token,
-      ticket_id: ticketId,
-      ticket_status: String(ticketStatus),
-      ticket_sub_comment: closingSubComment,
-      comment,
-    });
-    const res = await this.request('POST', '/tickets/Change_Ticket_Status', {
-      body,
-      form: true,
-      redirect: 'manual',
-    });
+    const res = await this.postCsrfForm(
+      ticketId,
+      '/tickets/Change_Ticket_Status',
+      {
+        ticket_id: ticketId,
+        ticket_status: String(ticketStatus),
+        ticket_sub_comment: closingSubComment,
+        comment,
+      },
+    );
     this.invalidateTicket(ticketId, { list: true });
     if (
       res.status !== 302 &&
@@ -1025,35 +1015,31 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
         'FMS customer name/mobile is missing — cannot update address safely',
       );
     }
-    await this.ensureSession();
-    const token = await this.csrfForTicket(ticketId);
-    const body = new URLSearchParams({
-      _token: token,
-      ticket_id: ticketId,
-      account_id: form.account_id,
-      contract_type: form.contract_type || 'postpaid',
-      firstname: form.firstname,
-      middlename: form.middlename,
-      lastname: form.lastname,
-      mobile: form.mobile,
-      phone_home: form.phone_home,
-      phone_work: form.phone_work,
-      email: form.email,
-      address1: address.address1.trim(),
-      address2: (address.address2 ?? '').trim(),
-      street: address.street.trim(),
-      company: (address.company ?? form.company ?? '').trim(),
-      zip: (address.zip ?? form.zip ?? '').trim(),
-      country: address.country_id.trim(),
-      atoll: address.atoll_id.trim(),
-      island: address.island_id.trim(),
-    });
-    const res = await this.request('POST', '/tickets/post_new_installation_address', {
-      body,
-      form: true,
-      redirect: 'manual',
-      timeoutMs: Math.max(this.timeoutMs, 60_000),
-    });
+    const res = await this.postCsrfForm(
+      ticketId,
+      '/tickets/post_new_installation_address',
+      {
+        ticket_id: ticketId,
+        account_id: form.account_id,
+        contract_type: form.contract_type || 'postpaid',
+        firstname: form.firstname,
+        middlename: form.middlename,
+        lastname: form.lastname,
+        mobile: form.mobile,
+        phone_home: form.phone_home,
+        phone_work: form.phone_work,
+        email: form.email,
+        address1: address.address1.trim(),
+        address2: (address.address2 ?? '').trim(),
+        street: address.street.trim(),
+        company: (address.company ?? form.company ?? '').trim(),
+        zip: (address.zip ?? form.zip ?? '').trim(),
+        country: address.country_id.trim(),
+        atoll: address.atoll_id.trim(),
+        island: address.island_id.trim(),
+      },
+      Math.max(this.timeoutMs, 60_000),
+    );
     this.invalidateTicket(ticketId, { list: true });
     if (
       res.status !== 302 &&
@@ -1191,71 +1177,82 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
     comment: string,
     authorEmail?: string | null,
   ): Promise<void> {
-    await this.ensureSession();
-    const token = await this.csrfForTicket(ticketId);
-    const form = new FormData();
-    form.append('_token', token);
-    form.append('ticket_id', ticketId);
-    form.append('comment', signFmsComment(comment, authorEmail));
-    form.append('comment_type', 'internal');
     const blob = new Blob([new Uint8Array(file.buffer)], {
       type: file.mimetype || 'application/octet-stream',
     });
-    form.append('document', blob, file.originalname || 'photo.jpg');
+    let refreshed = false;
+    for (;;) {
+      await this.ensureSession();
+      const token = await this.csrfForTicket(ticketId);
+      const form = new FormData();
+      form.append('_token', token);
+      form.append('ticket_id', ticketId);
+      form.append('comment', signFmsComment(comment, authorEmail));
+      form.append('comment_type', 'internal');
+      form.append('document', blob, file.originalname || 'photo.jpg');
 
-    await this.limited(async () => {
-      const url = `${this.baseUrl}/tickets/post_ticket_attachment`;
-      const headers: Record<string, string> = {
-        Accept:
-          'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9',
-        'User-Agent':
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      };
-      const cookie = [...this.cookies.entries()]
-        .map(([k, v]) => `${k}=${v}`)
-        .join('; ');
-      if (cookie) headers.Cookie = cookie;
+      const status = await this.limited(async () => {
+        const url = `${this.baseUrl}/tickets/post_ticket_attachment`;
+        const headers: Record<string, string> = {
+          Accept:
+            'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.9',
+          'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        };
+        const cookie = [...this.cookies.entries()]
+          .map(([k, v]) => `${k}=${v}`)
+          .join('; ');
+        if (cookie) headers.Cookie = cookie;
 
-      const controller = new AbortController();
-      const timer = setTimeout(
-        () => controller.abort(),
-        Math.max(this.timeoutMs, 90_000),
-      );
-      try {
-        const res = await fetch(url, {
-          method: 'POST',
-          headers,
-          body: form,
-          redirect: 'manual',
-          signal: controller.signal,
-        });
-        this.captureCookiesFromResponse(res);
-        this.invalidateTicket(ticketId);
-        if (
-          res.status !== 302 &&
-          res.status !== 200 &&
-          !this.isLoginRedirect({
+        const controller = new AbortController();
+        const timer = setTimeout(
+          () => controller.abort(),
+          Math.max(this.timeoutMs, 90_000),
+        );
+        try {
+          const res = await fetch(url, {
+            method: 'POST',
+            headers,
+            body: form,
+            redirect: 'manual',
+            signal: controller.signal,
+          });
+          this.captureCookiesFromResponse(res);
+          return {
             status: res.status,
             url: res.url,
             location: res.headers.get('location'),
-          })
-        ) {
-          throw new ServiceUnavailableException(
-            `FMS attachment upload failed (HTTP ${res.status})`,
-          );
+          };
+        } finally {
+          clearTimeout(timer);
         }
-      } finally {
-        clearTimeout(timer);
+      });
+      if (status.status === 419 && !refreshed) {
+        refreshed = true;
+        this.logger.warn(
+          `FMS rejected the security token for ticket ${ticketId} (attachment); refreshing the ticket page`,
+        );
+        this.htmlCache.delete(ticketId);
+        continue;
       }
-    });
+      this.invalidateTicket(ticketId);
+      if (
+        status.status !== 302 &&
+        status.status !== 200 &&
+        !this.isLoginRedirect(status)
+      ) {
+        throw new ServiceUnavailableException(
+          `FMS attachment upload failed (HTTP ${status.status})`,
+        );
+      }
+      return;
+    }
   }
 
   private async ticketInfoHtml(ticketId: string): Promise<string> {
-    const cached = this.htmlCache.get(ticketId);
-    if (cached && Date.now() - cached.at < HTML_CACHE_MS) {
-      return cached.html;
-    }
+    const cached = this.cachedHtml(ticketId);
+    if (cached) return cached;
     await this.ensureSession();
     const res = await this.fetchAuthedHtml(
       `/tickets/ticket_info/${encodeURIComponent(ticketId)}`,
@@ -1276,14 +1273,7 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
     fields: Record<string, string>,
   ): Promise<void> {
     const ticketId = fields.ticket_id;
-    await this.ensureSession();
-    const token = await this.csrfForTicket(ticketId);
-    const body = new URLSearchParams({ _token: token, ...fields });
-    const res = await this.request('POST', path, {
-      body,
-      form: true,
-      redirect: 'manual',
-    });
+    const res = await this.postCsrfForm(ticketId, path, fields);
     this.invalidateTicket(ticketId, { list: true });
     if (
       res.status !== 302 &&
@@ -1330,22 +1320,15 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
   }
 
   private async csrfForTicket(ticketId: string): Promise<string> {
-    // Prefer warm ticket_info HTML — avoids a second multi‑KB GET on every write.
-    const cached = this.htmlCache.get(ticketId);
-    if (cached && Date.now() - cached.at < HTML_CACHE_MS) {
-      const fromHtml = this.csrfFrom(cached.html);
-      if (fromHtml) return decodeURIComponent(fromHtml);
-    }
+    // The form token lives in the ticket page. The XSRF cookie is not that value,
+    // and posting it is what FMS rejects with HTTP 419 once the page cache is cold.
+    const cached = this.cachedHtml(ticketId);
+    const html = cached ?? (await this.ticketInfoHtml(ticketId));
+    const fromHtml = this.csrfFrom(html);
+    if (fromHtml) return decodeURIComponent(fromHtml);
     const cookieToken = this.cookies.get('XSRF-TOKEN');
-    if (cookieToken) {
-      return decodeURIComponent(cookieToken);
-    }
-    const html = await this.ticketInfoHtml(ticketId);
-    const token = this.csrfFrom(html) || this.cookies.get('XSRF-TOKEN');
-    if (!token) {
-      throw new ServiceUnavailableException('FMS page had no CSRF token');
-    }
-    return decodeURIComponent(token);
+    if (cookieToken) return decodeURIComponent(cookieToken);
+    throw new ServiceUnavailableException('FMS page had no CSRF token');
   }
 
   /** Drop ticket detail/HTML; optionally age the list so SWR refreshes without a cold miss. */
@@ -1371,7 +1354,59 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
       const oldest = this.htmlCache.keys().next().value;
       if (oldest !== undefined) this.htmlCache.delete(oldest);
     }
-    this.htmlCache.set(ticketId, { at: Date.now(), html });
+    this.htmlCache.set(ticketId, {
+      at: Date.now(),
+      html,
+      session: this.sessionStamp(),
+    });
+  }
+
+  /** FMS session the cached ticket page was read with. A new login must not reuse it. */
+  private sessionStamp(): string {
+    return this.cookies.get('fms_session') ?? '';
+  }
+
+  private cachedHtml(ticketId: string): string | null {
+    const cached = this.htmlCache.get(ticketId);
+    if (!cached) return null;
+    if (cached.session !== this.sessionStamp()) return null;
+    if (Date.now() - cached.at >= HTML_CACHE_MS) return null;
+    return cached.html;
+  }
+
+  /**
+   * Post a ticket form. A stale security token comes back as HTTP 419.
+   * Refresh that ticket's page once, and sign in again only if FMS still rejects it.
+   */
+  private async postCsrfForm(
+    ticketId: string,
+    path: string,
+    fields: Record<string, string>,
+    timeoutMs?: number,
+  ) {
+    const send = async () => {
+      await this.ensureSession();
+      const token = await this.csrfForTicket(ticketId);
+      return this.request('POST', path, {
+        body: new URLSearchParams({ _token: token, ...fields }),
+        form: true,
+        redirect: 'manual',
+        timeoutMs,
+      });
+    };
+    let res = await send();
+    if (res.status !== 419) return res;
+    this.logger.warn(
+      `FMS rejected the security token for ticket ${ticketId} (${path}); refreshing the ticket page`,
+    );
+    this.htmlCache.delete(ticketId);
+    res = await send();
+    if (res.status !== 419) return res;
+    this.logger.warn(
+      `FMS still rejected the security token for ticket ${ticketId}; signing in again`,
+    );
+    await this.login();
+    return send();
   }
 
   private rememberDetail(ticketId: string, detail: FmsTicketDetail) {
