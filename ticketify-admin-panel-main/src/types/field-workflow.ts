@@ -157,6 +157,12 @@ export type ProvisioningTransaction = {
   can_retry: boolean;
   submitted: {
     pppoe_password_provided?: boolean;
+    pppoe_username?: string | null;
+    pppoe_source?: "OOREDOO" | "MODIFIED" | "ENTERED" | null;
+    pppoe_username_from_ooredoo?: string | null;
+    pppoe_password_changed?: boolean;
+    pppoe_confirmation?: string | null;
+    pppoe_modified_by?: string | null;
     service_area?: string | null;
     device_type?: string | null;
   } | null;

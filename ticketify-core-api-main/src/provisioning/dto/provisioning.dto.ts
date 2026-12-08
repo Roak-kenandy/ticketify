@@ -129,6 +129,11 @@ export class StartProvisioningDto {
   @MaxLength(64)
   pppoe_password?: string;
 
+  /** Required when the technician changes the Ooredoo username or password. */
+  @IsOptional()
+  @IsBoolean()
+  pppoe_confirmed?: boolean;
+
   /** Relocation: true when a replacement ONT is installed at the destination. */
   @IsOptional()
   @IsBoolean()

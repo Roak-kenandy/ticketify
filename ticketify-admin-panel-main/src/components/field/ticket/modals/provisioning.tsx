@@ -67,6 +67,7 @@ type Form = {
   package: string | null;
   pppoeUsername: string;
   pppoePassword: string;
+  pppoeConfirmed: boolean;
   newOnt: boolean;
   /** Last Active Device lookup for the ONT being provisioned. */
   detection: OntDetection | null;
@@ -225,6 +226,7 @@ export default function ProvisioningModal({
       package: next === "NEW_CONNECTION" ? null : (sub?.package ?? null),
       pppoeUsername: ctx.suggested.pppoe_username ?? "",
       pppoePassword: ctx.suggested.pppoe_password ?? "",
+      pppoeConfirmed: false,
       deviceType: ctx.options.device_types.length === 1 ? ctx.options.device_types[0].code : null,
       tnName: ctx.suggested.terminal_node?.name ?? ctx.customer_name ?? "",
       tnClientName: ctx.customer_name ?? "",
@@ -318,6 +320,8 @@ export default function ProvisioningModal({
           pppoe_username: ctx && asksPppoe(ctx, form, action) ? form.pppoeUsername.trim() : undefined,
           pppoe_password:
             ctx && asksPppoe(ctx, form, action) && form.pppoePassword ? form.pppoePassword : undefined,
+          pppoe_confirmed:
+            ctx && asksPppoe(ctx, form, action) && pppoeChanged(ctx, form) ? form.pppoeConfirmed : undefined,
           new_ont: action === "RELOCATION" ? form.newOnt : undefined,
           terminal_node_id: action === "RELOCATION" && form.newOnt ? (form.nodeId ?? undefined) : undefined,
           terminal_node: action === "NEW_CONNECTION" ? terminalNodePayload(form) : undefined,
@@ -445,6 +449,7 @@ function emptyForm(): Form {
     package: null,
     pppoeUsername: "",
     pppoePassword: "",
+    pppoeConfirmed: false,
     newOnt: false,
     detection: null,
     oltConfirmed: false,
@@ -612,6 +617,9 @@ function validate(action: ProvisioningAction, form: Form, ctx: ProvisioningConte
     } else if (form.pppoePassword && form.pppoePassword.length < 6) {
       errors.pppoePassword = "At least 6 characters";
     }
+    if (pppoeChanged(ctx, form) && !form.pppoeConfirmed) {
+      errors.pppoeConfirmed = "Confirm the credentials before provisioning";
+    }
   }
   if (needsDetection(action) && !errors.serial) {
     const serial = normalizeSerial(detectionSerial(action, form, ctx));
@@ -660,15 +668,54 @@ function asksPppoe(ctx: ProvisioningContext, form: Form, action: ProvisioningAct
   return Boolean(sub) && !(sub?.pppoe_configured ?? Boolean(sub?.pppoe_username));
 }
 
+const PPPOE_CONFIRMATION = "I confirm that these credentials have been verified by me.";
+
+function pppoeAuditText(
+  submitted: {
+    pppoe_username?: string | null;
+    pppoe_source?: "OOREDOO" | "MODIFIED" | "ENTERED" | null;
+    pppoe_username_from_ooredoo?: string | null;
+    pppoe_password_changed?: boolean;
+    pppoe_confirmation?: string | null;
+    pppoe_modified_by?: string | null;
+  } | null,
+  technician: string,
+) {
+  if (!submitted?.pppoe_source) return null;
+  const username = submitted.pppoe_username?.trim() || null;
+  const from = submitted.pppoe_username_from_ooredoo?.trim() || null;
+  const who = submitted.pppoe_modified_by?.trim() || technician;
+  if (submitted.pppoe_source === "OOREDOO") {
+    return `${username ?? from ?? "credentials"} fetched from Ooredoo`;
+  }
+  if (submitted.pppoe_source === "ENTERED") {
+    return `${username ?? "credentials"} entered by ${who}`;
+  }
+  const user =
+    from && from !== username ? `Username ${from} → ${username}. ` : "Username unchanged. ";
+  const pass = submitted.pppoe_password_changed ? "Password changed. " : "Password unchanged. ";
+  return `Modified by ${who}. ${user}${pass}${submitted.pppoe_confirmation ?? PPPOE_CONFIRMATION}`;
+}
+
+function pppoeChanged(ctx: ProvisioningContext, form: Form) {
+  if (ctx.suggested.pppoe_from_fms !== true) return false;
+  return (
+    form.pppoeUsername.trim() !== (ctx.suggested.pppoe_username ?? "").trim() ||
+    form.pppoePassword !== (ctx.suggested.pppoe_password ?? "")
+  );
+}
+
 function PppoeFields({
   form,
   errors,
   fromFieldSupport,
+  changed,
   onChange,
 }: {
   form: Form;
   errors: Partial<Record<keyof Form | "detection", string>>;
   fromFieldSupport: boolean;
+  changed: boolean;
   onChange: (patch: Partial<Form>) => void;
 }) {
   const [showPassword, setShowPassword] = React.useState(false);
@@ -690,7 +737,7 @@ function PppoeFields({
         <input
           className={cn("input", errors.pppoeUsername && "border-error")}
           value={form.pppoeUsername}
-          onChange={(event) => onChange({ pppoeUsername: event.target.value })}
+          onChange={(event) => onChange({ pppoeUsername: event.target.value, pppoeConfirmed: false })}
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
@@ -713,7 +760,7 @@ function PppoeFields({
             className={cn("input flex-1", errors.pppoePassword && "border-error")}
             type={showPassword ? "text" : "password"}
             value={form.pppoePassword}
-            onChange={(event) => onChange({ pppoePassword: event.target.value })}
+            onChange={(event) => onChange({ pppoePassword: event.target.value, pppoeConfirmed: false })}
             autoCapitalize="none"
             autoCorrect="off"
             autoComplete="new-password"
@@ -729,6 +776,20 @@ function PppoeFields({
           </button>
         </div>
       </Field>
+      {changed ? (
+        <label className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2.5 text-[13px] text-ink">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4"
+            checked={form.pppoeConfirmed}
+            onChange={(event) => onChange({ pppoeConfirmed: event.target.checked })}
+          />
+          <span>
+            {PPPOE_CONFIRMATION}
+            {errors.pppoeConfirmed ? <span className="mt-1 block text-error">{errors.pppoeConfirmed}</span> : null}
+          </span>
+        </label>
+      ) : null}
     </>
   );
 }
@@ -1221,6 +1282,7 @@ function FormView({
               form={form}
               errors={errors}
               fromFieldSupport={ctx.suggested.pppoe_from_fms === true}
+              changed={pppoeChanged(ctx, form)}
               onChange={onChange}
             />
           ) : null}
@@ -1237,6 +1299,7 @@ function FormView({
             form={form}
             errors={errors}
             fromFieldSupport={ctx.suggested.pppoe_from_fms === true}
+            changed={pppoeChanged(ctx, form)}
             onChange={onChange}
           />
         </FormSection>
@@ -2041,6 +2104,7 @@ function RunView({
         <Fact label="Started" value={moment(run.started_at).format("D MMM, HH:mm")} />
         <Fact label="Attempt" value={run.attempts > 1 ? String(run.attempts) : null} />
         <Fact label="Technician" value={run.technician.name} />
+        <Fact label="PPPoE" value={pppoeAuditText(run.submitted, run.technician.name)} />
       </SheetCard>
 
       <SectionTitle>Progress</SectionTitle>

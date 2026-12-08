@@ -67,6 +67,27 @@ const SIGNAL_LABEL: Record<string, string> = {
 };
 
 /** Ooredoo FMS ids are numeric. Medianet CRM ids are UUIDs. */
+function pppoeAuditText(run: Pick<Run, "submitted" | "technician">) {
+  const source = run.submitted.pppoe_source;
+  const username = typeof run.submitted.pppoe_username === "string" ? run.submitted.pppoe_username : null;
+  const from =
+    typeof run.submitted.pppoe_username_from_ooredoo === "string"
+      ? run.submitted.pppoe_username_from_ooredoo
+      : null;
+  const who =
+    typeof run.submitted.pppoe_modified_by === "string" && run.submitted.pppoe_modified_by.trim()
+      ? run.submitted.pppoe_modified_by
+      : run.technician.name;
+  if (source === "OOREDOO") return `${username ?? from ?? "credentials"} · fetched from Ooredoo`;
+  if (source === "ENTERED") return `${username ?? "credentials"} · entered by ${who}`;
+  if (source !== "MODIFIED") return null;
+  const user = from && from !== username ? `Username ${from} → ${username}. ` : "Username unchanged. ";
+  const pass = run.submitted.pppoe_password_changed ? "Password changed. " : "Password unchanged. ";
+  const confirmation =
+    typeof run.submitted.pppoe_confirmation === "string" ? run.submitted.pppoe_confirmation : "";
+  return `Modified by ${who}. ${user}${pass}${confirmation}`;
+}
+
 function ooredooTicketNumber(run: Pick<Run, "crm_ticket_id" | "sr_number">) {
   const ticket = run.crm_ticket_id?.trim() ?? "";
   if (!/^[0-9]{3,12}$/.test(ticket) || ticket === run.sr_number) return null;
@@ -379,7 +400,7 @@ function RunDialog({ id, onClose }: { id: string | null; onClose: () => void }) 
         ["Old ONT (recovered)", run.old_ont_serial ?? "—"],
         ["OLT / PON", result?.olt_id ? `${result.olt_id} · ${result.pon}` : "—"],
         ["Package", (result?.package as string) ?? (run.submitted.package as string) ?? "—"],
-        ["PPPoE", result?.pppoe_username ? `${result.pppoe_username} · verified` : "—"],
+        ["PPPoE", pppoeAuditText(run) ?? (result?.pppoe_username ? `${result.pppoe_username} · verified` : "—")],
         [
           "Optical (Rx)",
           optical?.rx_dbm != null ? `${optical.rx_dbm} dBm · ${SIGNAL_LABEL[optical.result] ?? optical.result}` : "—",

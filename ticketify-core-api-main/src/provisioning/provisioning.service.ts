@@ -445,6 +445,32 @@ export class ProvisioningService implements OnModuleInit {
       );
     }
     const input = this.buildInput(snapshot, dto, await this.offeredChoices());
+    if (dto.pppoe_username?.trim() || dto.pppoe_password) {
+      const digits = (snapshot.sr_number ?? '').replace(/\D/g, '');
+      const offered = await this.suggestedPppoe(snapshot, digits);
+      const decision = describePppoeSubmission({
+        fromFms: offered.fromFms,
+        fmsUsername: offered.username,
+        fmsPassword: offered.password,
+        username: dto.pppoe_username?.trim() || null,
+        password: dto.pppoe_password ?? null,
+        confirmed: dto.pppoe_confirmed === true,
+      });
+      if (decision.error) {
+        throw new BadRequestException(decision.error);
+      }
+      input.pppoe_source = decision.source;
+      input.pppoe_username_from_ooredoo = decision.usernameFromOoredoo;
+      input.pppoe_password_changed = decision.passwordChanged;
+      input.pppoe_confirmation = decision.confirmation;
+      if (decision.source === 'MODIFIED' || decision.source === 'ENTERED') {
+        const user = await this.prisma.user.findUnique({
+          where: { id: actor.id },
+          select: { name: true, email: true },
+        });
+        input.pppoe_modified_by = user?.name?.trim() || user?.email || null;
+      }
+    }
     const installsOnt =
       dto.action === 'NEW_CONNECTION' ||
       dto.action === 'ONT_REPLACEMENT' ||
@@ -1594,6 +1620,75 @@ export class ProvisioningService implements OnModuleInit {
   }
 }
 
+export const PPPOE_CONFIRMATION =
+  'I confirm that these credentials have been verified by me.';
+
+/** How a submitted PPPoE compares with the Ooredoo Field Support values. The password is not returned. */
+export function describePppoeSubmission(input: {
+  fromFms: boolean;
+  fmsUsername: string | null;
+  fmsPassword: string | null;
+  username: string | null;
+  password: string | null;
+  confirmed: boolean;
+}): {
+  source: 'OOREDOO' | 'MODIFIED' | 'ENTERED' | null;
+  usernameFromOoredoo: string | null;
+  passwordChanged: boolean;
+  confirmation: string | null;
+  error: string | null;
+} {
+  const username = input.username?.trim() || null;
+  const password = input.password ?? '';
+  if (!username && !password) {
+    return {
+      source: null,
+      usernameFromOoredoo: null,
+      passwordChanged: false,
+      confirmation: null,
+      error: null,
+    };
+  }
+  if (!input.fromFms) {
+    return {
+      source: 'ENTERED',
+      usernameFromOoredoo: null,
+      passwordChanged: false,
+      confirmation: null,
+      error: null,
+    };
+  }
+  const fmsUsername = input.fmsUsername?.trim() || null;
+  const fmsPassword = input.fmsPassword ?? '';
+  const usernameChanged = (username ?? '') !== (fmsUsername ?? '');
+  const passwordChanged = password !== fmsPassword;
+  if (!usernameChanged && !passwordChanged) {
+    return {
+      source: 'OOREDOO',
+      usernameFromOoredoo: fmsUsername,
+      passwordChanged: false,
+      confirmation: null,
+      error: null,
+    };
+  }
+  if (!input.confirmed) {
+    return {
+      source: 'MODIFIED',
+      usernameFromOoredoo: fmsUsername,
+      passwordChanged,
+      confirmation: null,
+      error: 'Confirm that these credentials have been verified by you.',
+    };
+  }
+  return {
+    source: 'MODIFIED',
+    usernameFromOoredoo: fmsUsername,
+    passwordChanged,
+    confirmation: PPPOE_CONFIRMATION,
+    error: null,
+  };
+}
+
 function describeLocation(olt: string | null, pon: string | null): string {
   if (!olt) return '';
   return pon ? ` on ${olt} PON ${pon}` : ` on ${olt}`;
@@ -1614,6 +1709,11 @@ function publicSubmitted(submitted: unknown) {
     'device_item_code',
     'package',
     'pppoe_username',
+    'pppoe_source',
+    'pppoe_username_from_ooredoo',
+    'pppoe_password_changed',
+    'pppoe_confirmation',
+    'pppoe_modified_by',
     'new_ont',
     'confirmed_olt_id',
     'confirmed_pon',

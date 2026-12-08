@@ -40,6 +40,12 @@ export type RunInput = {
   location?: IncaLocationInput | null;
   /** Relocation with a new ONT: the Terminal Node the technician picked. */
   terminal_node_id?: string | null;
+  /** OOREDOO = unchanged Field Support values. MODIFIED = technician changed them. ENTERED = typed, not from Ooredoo. */
+  pppoe_source?: 'OOREDOO' | 'MODIFIED' | 'ENTERED' | null;
+  pppoe_username_from_ooredoo?: string | null;
+  pppoe_password_changed?: boolean;
+  pppoe_confirmation?: string | null;
+  pppoe_modified_by?: string | null;
 };
 
 /** Pre-change facts captured on the first attempt so a retry can verify against them. */
@@ -66,6 +72,26 @@ export type StageRecorder = {
 export type OpticalReading = IncaOpticalInfo & { result: SignalResult };
 
 type PppoePlan = { username: string; password: string | null };
+
+function pppoeOriginMessage(input: RunInput, username: string): string {
+  if (input.pppoe_source === 'OOREDOO') {
+    return `PPPoE username ${username} fetched from Ooredoo`;
+  }
+  if (input.pppoe_source === 'MODIFIED') {
+    const from = input.pppoe_username_from_ooredoo?.trim() || null;
+    const user =
+      from && from !== username
+        ? ` Username changed from ${from} to ${username}.`
+        : ' Username unchanged.';
+    const pass = input.pppoe_password_changed ? ' Password changed.' : ' Password unchanged.';
+    const who = input.pppoe_modified_by?.trim() || 'the technician';
+    return `PPPoE credentials modified by ${who}.${user}${pass} Confirmed: ${input.pppoe_confirmation}`;
+  }
+  const who = input.pppoe_modified_by?.trim();
+  return who
+    ? `PPPoE username ${username} entered by ${who}`
+    : `PPPoE username ${username} entered by the technician`;
+}
 
 /** What a replacement or relocation must leave unchanged on the Terminal Node. */
 type ServiceBaseline = Required<
@@ -1089,6 +1115,7 @@ export class ProvisioningRunner {
       return null;
     }
     const username = input.pppoe_username?.trim();
+    if (username) await this.recorder.step(pppoeOriginMessage(input, username));
     if (!username) {
       this.fail(
         `ONT ${serial} has operator firmware and only works over PPPoE. Enter the PPPoE username and password.`,
