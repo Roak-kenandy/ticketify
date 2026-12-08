@@ -66,6 +66,13 @@ const SIGNAL_LABEL: Record<string, string> = {
   NO_READING: "No reading",
 };
 
+/** Ooredoo FMS ids are numeric. Medianet CRM ids are UUIDs. */
+function ooredooTicketNumber(run: Pick<Run, "crm_ticket_id" | "sr_number">) {
+  const ticket = run.crm_ticket_id?.trim() ?? "";
+  if (!/^[0-9]{3,12}$/.test(ticket) || ticket === run.sr_number) return null;
+  return ticket;
+}
+
 function statusBadge(run: Pick<Run, "status" | "in_progress" | "status_label">) {
   if (run.status === "SUCCEEDED") return <Badge variant="success">Successful</Badge>;
   if (run.status === "FAILED") return <Badge variant="destructive">Failed</Badge>;
@@ -288,7 +295,12 @@ export default function ProvisioningLogPage() {
                       <TableCell className="whitespace-nowrap text-muted-foreground">
                         {moment(run.started_at).format("DD MMM YYYY, HH:mm")}
                       </TableCell>
-                      <TableCell className="whitespace-nowrap font-medium tabular-nums">{run.sr_number ?? "—"}</TableCell>
+                      <TableCell className="whitespace-nowrap font-medium tabular-nums">
+                        {run.sr_number ?? "—"}
+                        {ooredooTicketNumber(run) && (
+                          <div className="text-[11px] font-normal text-muted-foreground">TT {ooredooTicketNumber(run)}</div>
+                        )}
+                      </TableCell>
                       <TableCell className="whitespace-nowrap">{run.action_label}</TableCell>
                       <TableCell>{statusBadge(run)}</TableCell>
                       <TableCell className="whitespace-nowrap">{run.technician.name}</TableCell>
@@ -361,6 +373,7 @@ function RunDialog({ id, onClose }: { id: string | null; onClose: () => void }) 
   const optical = (result?.optical ?? result?.after ?? result?.before ?? null) as Optical | null;
   const facts: [string, React.ReactNode][] = run
     ? [
+        ...(ooredooTicketNumber(run) ? [["Ooredoo ticket", ooredooTicketNumber(run)] as [string, React.ReactNode]] : []),
         ["Terminal Node", (result?.terminal_node_id as string) ?? "—"],
         ["ONT serial", run.ont_serial ?? "—"],
         ["Old ONT (recovered)", run.old_ont_serial ?? "—"],
@@ -382,7 +395,11 @@ function RunDialog({ id, onClose }: { id: string | null; onClose: () => void }) 
       <DialogContent className="max-h-[85dvh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            {run ? `${run.action_label} · ${run.sr_number ?? run.crm_ticket_id}` : "Provisioning run"}
+            {run
+              ? `${run.action_label} · ${run.sr_number ?? run.crm_ticket_id}${
+                  ooredooTicketNumber(run) ? ` · TT ${ooredooTicketNumber(run)}` : ""
+                }`
+              : "Provisioning run"}
             {run && statusBadge(run)}
           </DialogTitle>
           <DialogDescription>
