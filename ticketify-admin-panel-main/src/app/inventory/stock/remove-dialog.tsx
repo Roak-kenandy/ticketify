@@ -57,14 +57,15 @@ export function RemoveStockDialog({
     setQuantity(holding && !holding.serialized ? "" : "1");
     setPicked(serial ? [serial.serial_number] : []);
     setSerials([]);
-    if (!holding?.serialized) return;
+    if (!holding?.serialized || !holdingTarget) return;
+    const serialStatus = holdingTarget.serialStatus;
     setLoadingSerials(true);
     axiosInterceptorInstance
       .get<SerialUnitRow[]>(
         `/inventory/stock/serials${buildQuery({
           technician_ids: holding.technician_user_id,
           item_ids: holding.item_id,
-          status: holdingTarget.serialStatus,
+          status: serialStatus,
         })}`,
       )
       .then((response) => setSerials(response.data ?? []))
