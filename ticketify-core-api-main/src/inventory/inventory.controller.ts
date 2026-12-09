@@ -41,6 +41,7 @@ import { ontIssueTemplate } from './ont-bulk';
 import {
   StockHandoverDto,
   StockIssueDto,
+  StockReconcileDto,
   StockRemoveDto,
   StockRequestDto,
   StockReturnDto,
@@ -267,6 +268,17 @@ export class InventoryController {
   @Post('stock/take-back')
   takeBackStock(@Req() req: AuthedRequest, @Body() body: StockHandoverDto) {
     return this.stock.takeBack(req.user, body);
+  }
+
+  /**
+   * Take unused good items back onto the supervisor and record items the technician
+   * already has, in one transaction. The two slips, audits, and report meanings stay separate.
+   */
+  @UseGuards(JwtGuard)
+  @Access(HOLDER_EDIT)
+  @Post('stock/reconcile')
+  reconcileStock(@Req() req: AuthedRequest, @Body() body: StockReconcileDto) {
+    return this.stock.reconcile(req.user, body);
   }
 
   /** Wrong entry: a supervisor removes their own unused stock or a technician's. The store can also remove a supervisor's unused issue, or a serial already in the store. */

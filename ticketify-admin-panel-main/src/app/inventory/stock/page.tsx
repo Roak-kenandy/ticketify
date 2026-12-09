@@ -44,7 +44,7 @@ import {
 } from "@/lib/inventory";
 import { IssueStockDialog, ReturnStockDialog } from "./stock-dialogs";
 import { RemoveStockDialog, type RemoveTarget } from "./remove-dialog";
-import { RecordHeldDialog } from "./record-held-dialog";
+import { ReconcileDialog } from "./reconcile-dialog";
 import { HandoverDialog, RequestStockDialog, type HandoverMode } from "./supervisor-dialogs";
 import { StockLogTable } from "./stock-log-table";
 
@@ -110,7 +110,7 @@ export default function TechnicianStockPage() {
   const [dialog, setDialog] = React.useState<"issue" | "return" | null>(null);
   const [fulfilling, setFulfilling] = React.useState<StockRequest | null>(null);
   const [handover, setHandover] = React.useState<HandoverMode | null>(null);
-  const [recording, setRecording] = React.useState(false);
+  const [adjusting, setAdjusting] = React.useState(false);
   const [removing, setRemoving] = React.useState<RemoveTarget | null>(null);
   const [requesting, setRequesting] = React.useState(false);
   const [page, setPage] = React.useState(1);
@@ -297,7 +297,7 @@ export default function TechnicianStockPage() {
         description={
           <span>
             {selfIssue
-              ? "Give stock to your technicians. Other stock actions covers getting stock from the store, sending it back, and taking unused items back. "
+              ? "Give stock to your technicians. Other stock actions covers getting stock from the store, sending it back, and adjusting what a technician has. "
               : store
                 ? "Issue stock from the store to a supervisor. They hand it to their technicians. "
                 : "Give stock to your technicians. Ask the store for more when you run low. "}
@@ -324,8 +324,7 @@ export default function TechnicianStockPage() {
                   <DropdownMenuItem onSelect={() => setDialog("return")}>Return stock to the store</DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuLabel>A technician</DropdownMenuLabel>
-                  <DropdownMenuItem onSelect={() => setHandover("takeback")}>Take unused stock back</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setRecording(true)}>Record stock they already have</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setAdjusting(true)}>Adjust what a technician has</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -358,8 +357,7 @@ export default function TechnicianStockPage() {
                     <ClipboardList className="h-4 w-4" />
                     Request stock from the store
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setHandover("takeback")}>Take unused stock back</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setRecording(true)}>Record stock they already have</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setAdjusting(true)}>Adjust what a technician has</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -893,10 +891,10 @@ export default function TechnicianStockPage() {
         onDone={refresh}
       />
       <RequestStockDialog open={requesting} onClose={() => setRequesting(false)} onDone={refresh} />
-      <RecordHeldDialog
-        open={recording}
+      <ReconcileDialog
+        open={adjusting}
         technicians={technicians}
-        onClose={() => setRecording(false)}
+        onClose={() => setAdjusting(false)}
         onDone={refresh}
       />
       <RemoveStockDialog target={removing} onClose={() => setRemoving(null)} onDone={refresh} />

@@ -66,22 +66,54 @@ function build({
       ? [{}]
       : consumed.map(({ holder, ...row }) => ({ technician_user_id: holder ?? 'tech-1', ...row })),
   );
+  const movementRows = () =>
+    movements.map((movement, index) => ({ id: `m${index}`, created_at: new Date(), ...movement }));
+  const findFirst = jest.fn(async ({ where }: { where?: { batch_id?: string } }) => {
+    const id = where?.batch_id ?? '';
+    if (!id.startsWith('tkb:') && !id.startsWith('hld:') && !id.startsWith('rmv:slip')) return null;
+    return movements.some((movement) => movement.batch_id === id) ? { id: 'saved' } : null;
+  });
+  const findMany = jest.fn(async ({ where }: { where?: { batch_id?: string } } = {}) => {
+    const rows = movementRows();
+    return where?.batch_id ? rows.filter((row) => row['batch_id'] === where.batch_id) : rows;
+  });
+  const audit = { log: jest.fn().mockResolvedValue(true) };
   const tx = {
     $queryRaw: queryRaw,
     technicianStockMovement: {
       groupBy,
       create: jest.fn(async ({ data }) => movements.push(data)),
       createMany: jest.fn(async ({ data }) => movements.push(...data)),
+      findFirst,
+      findMany,
     },
     serialUnit: {
       findMany: jest.fn(async ({ where }) =>
-        units.filter((unit) => where.serial_number.in.includes(unit.serial_number)),
+        units.filter((unit) => {
+          if (where?.serial_number?.in) return where.serial_number.in.includes(unit.serial_number);
+          if (where?.technician_user_id) {
+            return unit.technician_user_id === where.technician_user_id && (!where.status || unit.status === where.status);
+          }
+          return false;
+        }),
       ),
       upsert: jest.fn(),
       updateMany: jest.fn(),
       deleteMany: jest.fn(async ({ where }: { where: { serial_number: { in: string[] } } }) => ({
         count: where.serial_number.in.length,
       })),
+    },
+    inventoryItem: {
+      findMany: jest.fn(async ({ where }: { where?: { id?: { in?: string[] } } }) =>
+        [cable, ont].filter((item) => !where?.id?.in || where.id.in.includes(item.id)),
+      ),
+    },
+    integrationAuditLog: {
+      findMany: jest.fn(async () =>
+        audit.log.mock.calls
+          .map((call: [{ new_state?: unknown }]) => ({ new_state: call[0]?.new_state ?? null }))
+          .filter((row) => row.new_state),
+      ),
     },
     stockRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     ticketInventoryConsumption: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -90,10 +122,8 @@ function build({
     ...tx,
     technicianStockMovement: {
       ...tx.technicianStockMovement,
-      findFirst: jest.fn().mockResolvedValue(null),
-      findMany: jest.fn(async () =>
-        movements.map((movement, index) => ({ id: `m${index}`, created_at: new Date(), ...movement })),
-      ),
+      findFirst,
+      findMany,
     },
     user: {
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
@@ -103,12 +133,19 @@ function build({
           : null;
       }),
     },
-    $transaction: jest.fn(async (fn: (client: unknown) => Promise<void>) => fn(tx)),
+    $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => {
+      const mark = movements.length;
+      try {
+        return await fn(tx);
+      } catch (error) {
+        movements.splice(mark);
+        throw error;
+      }
+    }),
   };
   const items = {
     findActive: jest.fn(async (id: string) => ({ cable, ont })[id as 'cable' | 'ont']),
   };
-  const audit = { log: jest.fn().mockResolvedValue(true) };
   const service = new TechnicianStockService(prisma as never, audit as never, items as never);
   return { service, movements, tx, audit };
 }
@@ -422,5 +459,173 @@ describe('TechnicianStockService', () => {
     });
     const totals = await service.totals({ technicianIds: ['sup-1'] });
     expect(totals[0]).toMatchObject({ removed: 4, in_hand: 6 });
+  });
+
+  const reconcile = (extra: Record<string, unknown> = {}) =>
+    slip('tech-1', [], {
+      take_back: [{ item_id: 'cable', quantity: 4 }, { item_id: 'ont', serial_numbers: ['HWTC0001'] }],
+      record: [{ item_id: 'ont', serial_numbers: ['HWTC0003'] }],
+      notes: 'On the van',
+      ...extra,
+    });
+
+  it('takes stock back and records what the technician already has in one confirm', async () => {
+    const { service, movements, tx, audit } = build({
+      moved: [{ holder: 'tech-1', from: 'sup-1', item_id: 'cable', quantity: 12 }],
+      units: [
+        { serial_number: 'HWTC0001', item_id: 'ont', status: 'WITH_TECHNICIAN', technician_user_id: 'tech-1' },
+        { serial_number: 'HWTC0002', item_id: 'ont', status: 'WITH_TECHNICIAN', technician_user_id: 'tech-1' },
+      ],
+    });
+    const result = await service.reconcile(supervisor, reconcile() as never);
+    expect(movements.map((row) => [row.batch_id, row.type, row.counterparty_user_id, String(row.quantity), row.serial_number ?? null])).toEqual([
+      ['tkb:slip123456', 'RETURN', 'sup-1', '4', null],
+      ['tkb:slip123456', 'RETURN', 'sup-1', '1', 'HWTC0001'],
+      ['hld:slip123456', 'ISSUE', null, '1', 'HWTC0003'],
+    ]);
+    expect(movements[2]).toEqual(expect.objectContaining({ notes: 'Already held by the technician. On the van' }));
+    expect(tx.serialUnit.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: 'WITH_SUPERVISOR', technician_user_id: 'sup-1' } }),
+    );
+    expect(tx.serialUnit.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ create: expect.objectContaining({ status: 'WITH_TECHNICIAN', serial_number: 'HWTC0003' }) }),
+    );
+    expect(result.replayed).toBe(false);
+    expect(result.taken_back?.lines).toEqual([
+      expect.objectContaining({ item_name: '2 Core Cable', quantity: 4, serial_number: null }),
+      expect.objectContaining({ serial_number: 'HWTC0001' }),
+    ]);
+    expect(result.recorded?.lines).toEqual([expect.objectContaining({ serial_number: 'HWTC0003' })]);
+    expect(result.unchanged).toEqual([
+      expect.objectContaining({ serial_number: 'HWTC0002' }),
+      expect.objectContaining({ item_id: 'cable', quantity: 8, serial_number: null }),
+    ]);
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'STOCK_TAKEN_BACK', idempotency_key: 'tkb:slip123456' }), tx);
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'STOCK_RECORDED', idempotency_key: 'hld:slip123456' }), tx);
+  });
+
+  it('returns the saved adjustment when the same key is sent again', async () => {
+    const { service, movements, audit } = build({
+      moved: [{ holder: 'tech-1', from: 'sup-1', item_id: 'cable', quantity: 12 }],
+      units: [{ serial_number: 'HWTC0001', item_id: 'ont', status: 'WITH_TECHNICIAN', technician_user_id: 'tech-1' }],
+    });
+    const body = slip('tech-1', [], {
+      take_back: [{ item_id: 'ont', serial_numbers: ['HWTC0001'] }],
+      record: [{ item_id: 'cable', quantity: 2 }],
+    });
+    await service.reconcile(supervisor, body as never);
+    const again = await service.reconcile(supervisor, {
+      ...body,
+      record: [{ item_id: 'cable', quantity: 9 }],
+    } as never);
+    expect(again.replayed).toBe(true);
+    expect(again.taken_back?.lines).toEqual([expect.objectContaining({ serial_number: 'HWTC0001' })]);
+    expect(again.recorded?.lines).toEqual([expect.objectContaining({ quantity: 2 })]);
+    expect(movements).toHaveLength(2);
+    expect(audit.log).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not add the other half when a key was already used', async () => {
+    const { service, movements } = build({
+      units: [{ serial_number: 'HWTC0001', item_id: 'ont', status: 'WITH_TECHNICIAN', technician_user_id: 'tech-1' }],
+    });
+    await service.reconcile(supervisor, slip('tech-1', [], {
+      take_back: [{ item_id: 'ont', serial_numbers: ['HWTC0001'] }],
+    }) as never);
+    const again = await service.reconcile(supervisor, slip('tech-1', [], {
+      take_back: [{ item_id: 'ont', serial_numbers: ['HWTC0001'] }],
+      record: [{ item_id: 'cable', quantity: 5 }],
+    }) as never);
+    expect(again.replayed).toBe(true);
+    expect(again.recorded).toBeNull();
+    expect(movements.some((row) => row.batch_id === 'hld:slip123456')).toBe(false);
+  });
+
+  it('saves neither side when recording a serial someone already holds', async () => {
+    const { service, movements } = build({
+      moved: [{ holder: 'tech-1', from: 'sup-1', item_id: 'cable', quantity: 12 }],
+      units: [
+        { serial_number: 'HWTC0001', item_id: 'ont', status: 'WITH_TECHNICIAN', technician_user_id: 'tech-1' },
+        { serial_number: 'HWTC0003', item_id: 'ont', status: 'WITH_SUPERVISOR', technician_user_id: 'sup-1' },
+      ],
+    });
+    await expect(service.reconcile(supervisor, reconcile() as never)).rejects.toBeInstanceOf(ConflictException);
+    expect(movements).toEqual([]);
+  });
+
+  it('rolls both sides back when the audit write fails', async () => {
+    const { service, movements, audit } = build({
+      moved: [{ holder: 'tech-1', from: 'sup-1', item_id: 'cable', quantity: 12 }],
+      units: [{ serial_number: 'HWTC0001', item_id: 'ont', status: 'WITH_TECHNICIAN', technician_user_id: 'tech-1' }],
+    });
+    audit.log.mockRejectedValueOnce(new Error('audit down'));
+    await expect(service.reconcile(supervisor, reconcile() as never)).rejects.toThrow('audit down');
+    expect(movements).toEqual([]);
+  });
+
+  it('refuses a serial that is both taken back and recorded, and a quantity above what is held', async () => {
+    const { service } = build({
+      moved: [{ holder: 'tech-1', from: 'sup-1', item_id: 'cable', quantity: 12 }],
+      units: [{ serial_number: 'HWTC0001', item_id: 'ont', status: 'WITH_TECHNICIAN', technician_user_id: 'tech-1' }],
+    });
+    await expect(
+      service.reconcile(supervisor, slip('tech-1', [], {
+        take_back: [{ item_id: 'ont', serial_numbers: ['HWTC0001'] }],
+        record: [{ item_id: 'ont', serial_numbers: ['HWTC0001'] }],
+      }) as never),
+    ).rejects.toThrow(/cannot be taken back and recorded/);
+    await expect(
+      service.reconcile(supervisor, slip('tech-1', [], {
+        take_back: [{ item_id: 'cable', quantity: 40 }],
+      }) as never),
+    ).rejects.toThrow(/only holds 12 Meter/);
+  });
+
+  it('only supervisors can adjust a technician', async () => {
+    const { service } = build();
+    await expect(
+      service.reconcile(staff, slip('tech-1', [], { record: [{ item_id: 'cable', quantity: 1 }] }) as never),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.reconcile(supervisor, slip('tech-1', []) as never)).rejects.toThrow(/Choose something/);
+  });
+
+  it('removes a wrong quantity and records another item in the same confirm', async () => {
+    const { service, movements, tx, audit } = build({
+      moved: [{ holder: 'tech-1', from: 'sup-1', item_id: 'cable', quantity: 12 }],
+      units: [{ serial_number: 'HWTC0001', item_id: 'ont', status: 'WITH_TECHNICIAN', technician_user_id: 'tech-1' }],
+    });
+    const result = await service.reconcile(supervisor, slip('tech-1', [], {
+      remove: [{ item_id: 'cable', quantity: 2 }],
+      record: [{ item_id: 'ont', serial_numbers: ['HWTC0009'] }],
+      reason: 'Counted twice',
+    }) as never);
+    expect(movements.map((row) => [row.batch_id, row.type, String(row.quantity), row.serial_number ?? null])).toEqual([
+      ['rmv:slip123456', 'REMOVE', '2', null],
+      ['hld:slip123456', 'ISSUE', '1', 'HWTC0009'],
+    ]);
+    expect(movements[0]).toEqual(expect.objectContaining({ notes: 'Counted twice' }));
+    expect(result.removed?.lines).toEqual([expect.objectContaining({ quantity: 2 })]);
+    expect(result.unchanged).toEqual(expect.arrayContaining([
+      expect.objectContaining({ serial_number: 'HWTC0001' }),
+      expect.objectContaining({ item_id: 'cable', quantity: 10 }),
+    ]));
+    expect(tx.serialUnit.deleteMany).not.toHaveBeenCalled();
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'STOCK_REMOVED', idempotency_key: 'rmv:slip123456' }), tx);
+  });
+
+  it('refuses a removal without a reason, or a take-back and removal that together exceed what they hold', async () => {
+    const { service } = build({
+      moved: [{ holder: 'tech-1', from: 'sup-1', item_id: 'cable', quantity: 12 }],
+    });
+    await expect(
+      service.reconcile(supervisor, slip('tech-1', [], { remove: [{ item_id: 'cable', quantity: 2 }] }) as never),
+    ).rejects.toThrow(/reason/);
+    await expect(
+      service.reconcile(supervisor, slip('tech-1', [], {
+        take_back: [{ item_id: 'cable', quantity: 8 }],
+        remove: [{ item_id: 'cable', quantity: 8 }],
+        reason: 'Too many',
+      }) as never),
+    ).rejects.toThrow(/only holds 12 Meter/);
   });
 });

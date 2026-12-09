@@ -23,6 +23,7 @@ import {
   StockHandoverDto,
   StockIssueDto,
   StockLineDto,
+  StockReconcileDto,
   StockRemoveDto,
   StockReturnDto,
   StockReturnLineDto,
@@ -535,6 +536,174 @@ export class TechnicianStockService {
   }
 
   /**
+   * One confirm: unused good items move back to the supervisor, and unrecorded items are
+   * added on the technician. Both slips commit together, or neither does. A repeated key
+   * returns the saved result and writes nothing.
+   */
+  async reconcile(actor: StockActor, dto: StockReconcileDto): Promise<ReconcileResult> {
+    const supervisor = await this.actingSupervisor(actor);
+    const technician = await this.findHolder(dto.technician_user_id, 'TECHNICIAN');
+    const takeLines = dto.take_back?.length ? await this.prepare(dto.take_back) : [];
+    const recordLines = dto.record?.length ? await this.prepare(dto.record) : [];
+    const removeLines = dto.remove?.length ? await this.prepare(dto.remove) : [];
+    if (!takeLines.length && !recordLines.length && !removeLines.length) {
+      throw new BadRequestException('Choose something to take back, record, or remove.');
+    }
+    const reason = dto.reason?.trim() ?? '';
+    if (removeLines.length && reason.length < 3) {
+      throw new BadRequestException('Enter a reason for removing this stock.');
+    }
+    const takenSerials = new Set(takeLines.flatMap((line) => line.serials));
+    const removedSerials = new Set(removeLines.flatMap((line) => line.serials));
+    for (const serial of recordLines.flatMap((line) => line.serials)) {
+      if (takenSerials.has(serial)) {
+        throw new BadRequestException(`Serial ${serial} cannot be taken back and recorded.`);
+      }
+      if (removedSerials.has(serial)) {
+        throw new BadRequestException(`Serial ${serial} cannot be removed and recorded.`);
+      }
+    }
+    for (const serial of removedSerials) {
+      if (takenSerials.has(serial)) {
+        throw new BadRequestException(`Serial ${serial} cannot be taken back and removed.`);
+      }
+    }
+    const takeId = takeLines.length ? `tkb:${dto.idempotency_key}` : null;
+    const holdId = recordLines.length ? `hld:${dto.idempotency_key}` : null;
+    const removeId = removeLines.length ? `rmv:${dto.idempotency_key}` : null;
+    const extra = dto.notes?.trim();
+    const recordNotes = extra ? `Already held by the technician. ${extra}` : 'Already held by the technician.';
+
+    return this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, [technician.id, supervisor.id]);
+      const saved = await this.savedReconcile(tx, takeId, holdId, removeId);
+      if (saved) return saved;
+
+      const leaving = mergeLines([...takeLines, ...removeLines]);
+      if (leaving.length) {
+        await this.assertHolds(tx, technician, leaving, {
+          holds: `${technician.name} only holds`,
+          missing: `is not held by ${technician.name}`,
+        });
+      }
+      if (removeLines.length) {
+        await this.assertNotPosted(tx, removeLines.flatMap((line) => line.serials));
+      }
+      if (recordLines.length) {
+        await this.assertInStore(tx, recordLines);
+      }
+      const unchanged = await this.unchangedAfterTakeBack(tx, technician.id, leaving);
+
+      if (takeId) {
+        await this.writeMovements(
+          tx,
+          { ...this.base(actor, takeId, 'RETURN', technician.id, supervisor.id, dto), condition: 'GOOD' },
+          takeLines,
+        );
+        const serials = takeLines.flatMap((line) => line.serials);
+        if (serials.length) {
+          await tx.serialUnit.updateMany({
+            where: { serial_number: { in: serials } },
+            data: { status: HELD_STATUS.SUPERVISOR, technician_user_id: supervisor.id },
+          });
+        }
+      }
+      if (removeId) {
+        const serials = removeLines.flatMap((line) => line.serials);
+        await this.writeMovements(tx, this.base(actor, removeId, 'REMOVE', technician.id, null, { notes: reason }), removeLines);
+        if (serials.length) {
+          const removed = await tx.serialUnit.deleteMany({
+            where: {
+              serial_number: { in: serials },
+              status: HELD_STATUS.TECHNICIAN,
+              technician_user_id: technician.id,
+            },
+          });
+          if (removed.count !== serials.length) {
+            throw new ConflictException('This stock changed. Refresh and try again.');
+          }
+        }
+      }
+      if (holdId) {
+        await this.writeMovements(
+          tx,
+          this.base(actor, holdId, 'ISSUE', technician.id, null, { reference: dto.reference, notes: recordNotes }),
+          recordLines,
+        );
+        for (const serial of recordLines.flatMap((line) => line.serials)) {
+          const line = recordLines.find((candidate) => candidate.serials.includes(serial))!;
+          await tx.serialUnit.upsert({
+            where: { serial_number: serial },
+            create: {
+              serial_number: serial,
+              item_id: line.item.id,
+              status: HELD_STATUS.TECHNICIAN,
+              technician_user_id: technician.id,
+            },
+            update: {
+              status: HELD_STATUS.TECHNICIAN,
+              technician_user_id: technician.id,
+              consumption_id: null,
+              issued_at: new Date(),
+            },
+          });
+        }
+      }
+
+      const result: ReconcileResult = {
+        replayed: false,
+        taken_back: takeId ? { batch_id: takeId, lines: slipLines(takeLines) } : null,
+        recorded: holdId ? { batch_id: holdId, lines: slipLines(recordLines) } : null,
+        removed: removeId ? { batch_id: removeId, lines: slipLines(removeLines) } : null,
+        unchanged,
+      };
+      if (takeId) {
+        const logged = await this.logSlip(
+          'STOCK_TAKEN_BACK',
+          actor,
+          technician.id,
+          takeId,
+          takeLines,
+          dto.reference,
+          undefined,
+          tx,
+          { unchanged },
+        );
+        if (!logged) throw new ConflictException('This adjustment was already recorded.');
+      }
+      if (holdId) {
+        const logged = await this.logSlip(
+          'STOCK_RECORDED',
+          actor,
+          technician.id,
+          holdId,
+          recordLines,
+          dto.reference,
+          undefined,
+          tx,
+          { unchanged },
+        );
+        if (!logged) throw new ConflictException('This adjustment was already recorded.');
+      }
+      if (removeId) {
+        const logged = await this.logSlip(
+          'STOCK_REMOVED',
+          actor,
+          technician.id,
+          removeId,
+          removeLines,
+          undefined,
+          undefined,
+          tx,
+          { unchanged },
+        );
+        if (!logged) throw new ConflictException('This adjustment was already recorded.');
+      }
+      return result;
+    });
+  }
+
+  /**
    * Deletes a wrong entry. A supervisor can remove stock they hold, or stock a technician holds.
    * The store can remove a supervisor's unused issue, or a serial already back in the store.
    * A serial on a ticket stays until that line is reversed. The store still takes a technician's
@@ -1006,6 +1175,123 @@ export class TechnicianStockService {
     }
   }
 
+  /** Holdings that stay with the technician after the take-back lines, before anything new is recorded. */
+  private async unchangedAfterTakeBack(
+    tx: Prisma.TransactionClient,
+    technicianId: string,
+    takeLines: PreparedLine[],
+  ): Promise<ReconcileLine[]> {
+    const [units, totals] = await Promise.all([
+      tx.serialUnit.findMany({
+        where: { technician_user_id: technicianId, status: 'WITH_TECHNICIAN' },
+        select: { serial_number: true, item_id: true },
+      }),
+      this.totals({ technicianIds: [technicianId] }, tx),
+    ]);
+    const itemIds = [
+      ...new Set([
+        ...units.map((unit) => unit.item_id),
+        ...totals.filter((entry) => entry.technician_user_id === technicianId).map((entry) => entry.item_id),
+      ]),
+    ];
+    const items = itemIds.length
+      ? await tx.inventoryItem.findMany({
+          where: { id: { in: itemIds } },
+          select: { id: true, name: true, consumption_uom: true, serialized: true },
+        })
+      : [];
+    const itemOf = new Map(items.map((item) => [item.id, item]));
+    const takenSerials = new Set(takeLines.flatMap((line) => line.serials));
+    const takenQty = new Map<string, number>();
+    for (const line of takeLines) {
+      if (!line.item.serialized) {
+        takenQty.set(line.item.id, round2((takenQty.get(line.item.id) ?? 0) + line.quantity));
+      }
+    }
+    const unchanged: ReconcileLine[] = [];
+    for (const unit of units) {
+      if (takenSerials.has(unit.serial_number)) continue;
+      const item = itemOf.get(unit.item_id);
+      unchanged.push({
+        item_id: unit.item_id,
+        item_name: item?.name ?? unit.item_id,
+        quantity: 1,
+        uom: item?.consumption_uom ?? 'Unit',
+        serial_number: unit.serial_number,
+      });
+    }
+    for (const entry of totals) {
+      if (entry.technician_user_id !== technicianId || !(entry.in_hand > 0)) continue;
+      const item = itemOf.get(entry.item_id);
+      if (!item || item.serialized) continue;
+      const left = round2(entry.in_hand - (takenQty.get(entry.item_id) ?? 0));
+      if (!(left > 0)) continue;
+      unchanged.push({
+        item_id: entry.item_id,
+        item_name: item.name,
+        quantity: left,
+        uom: item.consumption_uom,
+        serial_number: null,
+      });
+    }
+    return unchanged;
+  }
+
+  /** A key already stored for either side of this confirm. Nothing new is written. */
+  private async savedReconcile(
+    db: Db,
+    takeId: string | null,
+    holdId: string | null,
+    removeId: string | null,
+  ): Promise<ReconcileResult | null> {
+    const [takeHit, holdHit, removeHit] = await Promise.all([
+      takeId
+        ? db.technicianStockMovement.findFirst({ where: { batch_id: takeId }, select: { id: true } })
+        : null,
+      holdId
+        ? db.technicianStockMovement.findFirst({ where: { batch_id: holdId }, select: { id: true } })
+        : null,
+      removeId
+        ? db.technicianStockMovement.findFirst({ where: { batch_id: removeId }, select: { id: true } })
+        : null,
+    ]);
+    if (!takeHit && !holdHit && !removeHit) return null;
+    const keys = [takeId, holdId, removeId].filter((key): key is string => Boolean(key));
+    const audits = await db.integrationAuditLog.findMany({
+      where: { idempotency_key: { in: keys } },
+      select: { new_state: true },
+    });
+    const unchanged = audits
+      .map((row) => (row.new_state as { unchanged?: ReconcileLine[] } | null)?.unchanged)
+      .find((lines): lines is ReconcileLine[] => Array.isArray(lines));
+    return {
+      replayed: true,
+      taken_back: await this.readSlip(db, takeHit ? takeId : null),
+      recorded: await this.readSlip(db, holdHit ? holdId : null),
+      removed: await this.readSlip(db, removeHit ? removeId : null),
+      unchanged: unchanged ?? [],
+    };
+  }
+
+  private async readSlip(db: Db, batchId: string | null): Promise<ReconcileSlip | null> {
+    if (!batchId) return null;
+    const movements = await db.technicianStockMovement.findMany({
+      where: { batch_id: batchId },
+      orderBy: { created_at: 'asc' },
+    });
+    if (!movements.length) return null;
+    return {
+      batch_id: batchId,
+      lines: movements.map((movement) => ({
+        item_id: movement.item_id,
+        item_name: movement.item_name,
+        quantity: Number(movement.quantity),
+        uom: movement.uom,
+        serial_number: movement.serial_number,
+      })),
+    };
+  }
+
   private logSlip(
     action: string,
     actor: StockActor,
@@ -1014,26 +1300,86 @@ export class TechnicianStockService {
     lines: PreparedLine[],
     reference?: string,
     requestId?: string,
+    tx?: Prisma.TransactionClient,
+    extra?: Record<string, unknown>,
   ) {
-    return this.audit.log({
-      entity_type: 'technician_stock',
-      entity_id: holderId,
-      action,
-      actor_user_id: actor.id,
-      new_state: {
-        reference: reference?.trim() || null,
-        request_id: requestId ?? null,
-        lines: lines.map((line) => ({
-          item_code: line.item.code,
-          quantity: line.quantity,
-          uom: line.item.consumption_uom,
-          serial_numbers: line.serials,
-          condition: line.condition ?? null,
-        })),
+    return this.audit.log(
+      {
+        entity_type: 'technician_stock',
+        entity_id: holderId,
+        action,
+        actor_user_id: actor.id,
+        new_state: {
+          reference: reference?.trim() || null,
+          request_id: requestId ?? null,
+          lines: lines.map((line) => ({
+            item_code: line.item.code,
+            quantity: line.quantity,
+            uom: line.item.consumption_uom,
+            serial_numbers: line.serials,
+            condition: line.condition ?? null,
+          })),
+          ...extra,
+        },
+        idempotency_key: batchId,
       },
-      idempotency_key: batchId,
-    });
+      ...(tx ? [tx] : []),
+    );
   }
+}
+
+export type ReconcileLine = {
+  item_id: string;
+  item_name: string;
+  quantity: number;
+  uom: string;
+  serial_number: string | null;
+};
+
+type ReconcileSlip = { batch_id: string; lines: ReconcileLine[] };
+
+export type ReconcileResult = {
+  replayed: boolean;
+  taken_back: ReconcileSlip | null;
+  recorded: ReconcileSlip | null;
+  removed: ReconcileSlip | null;
+  unchanged: ReconcileLine[];
+};
+
+function mergeLines(lines: PreparedLine[]): PreparedLine[] {
+  const merged = new Map<string, PreparedLine>();
+  for (const line of lines) {
+    const existing = merged.get(line.item.id);
+    if (!existing) {
+      merged.set(line.item.id, { ...line, serials: [...line.serials] });
+      continue;
+    }
+    existing.quantity = round2(existing.quantity + line.quantity);
+    existing.serials = [...existing.serials, ...line.serials];
+  }
+  return [...merged.values()];
+}
+
+function slipLines(lines: PreparedLine[]): ReconcileLine[] {
+  return lines.flatMap((line) =>
+    line.item.serialized
+      ? line.serials.map((serial) => ({
+          item_id: line.item.id,
+          item_name: line.item.name,
+          quantity: 1,
+          uom: line.item.consumption_uom,
+          serial_number: serial,
+        }))
+      : [
+          {
+            item_id: line.item.id,
+            item_name: line.item.name,
+            quantity: line.quantity,
+            uom: line.item.consumption_uom,
+            serial_number: null,
+          },
+        ],
+  );
 }
 
 function dateRange(from?: Date | null, to?: Date | null) {

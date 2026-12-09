@@ -86,6 +86,39 @@ export class StockIssueDto extends StockSlipDto {
   request_id?: string;
 }
 
+/**
+ * One supervisor visit: take unused good items back, record items the technician
+ * already has, and remove a wrong entry. Each side stays its own movement.
+ */
+export class StockReconcileDto extends StockSlipDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => StockLineDto)
+  take_back?: StockLineDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => StockLineDto)
+  record?: StockLineDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => StockLineDto)
+  remove?: StockLineDto[];
+
+  /** Required when remove has lines. Kept on the removal, as on the remove action. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
 /** Supervisor → technician, and technician → supervisor (unused, good items). */
 export class StockHandoverDto extends StockSlipDto {
   @IsArray()

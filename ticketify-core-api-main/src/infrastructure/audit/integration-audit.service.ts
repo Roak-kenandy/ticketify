@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from 'src/infrastructure/config/prisma/prisma.service';
 
 @Injectable()
@@ -15,9 +16,10 @@ export class IntegrationAuditService {
     crm_sync_ok?: boolean;
     error_message?: string;
     idempotency_key?: string;
-  }): Promise<boolean> {
+  }, tx?: Prisma.TransactionClient): Promise<boolean> {
+    const db = tx ?? this.prisma;
     try {
-      await this.prisma.integrationAuditLog.create({
+      await db.integrationAuditLog.create({
         data: {
           entity_type: entry.entity_type,
           entity_id: entry.entity_id,
@@ -31,9 +33,14 @@ export class IntegrationAuditService {
         },
       });
       return true;
-    } catch {
-      // Duplicate idempotency_key — treat as already logged
+    } catch (error) {
+      // A caller inside a stock transaction must roll back unless this is the same slip saved again.
+      if (tx && !isUniqueViolation(error)) throw error;
       return false;
     }
   }
+}
+
+function isUniqueViolation(error: unknown) {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }
