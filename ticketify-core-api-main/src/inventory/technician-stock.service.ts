@@ -16,6 +16,7 @@ import { PrismaService } from 'src/infrastructure/config/prisma/prisma.service';
 import { IntegrationAuditService } from 'src/infrastructure/audit/integration-audit.service';
 import { can, UserAccess } from 'src/auth/access/access';
 import { InventoryItemsService } from './inventory-items.service';
+import { classifyOntIssueRows, readOntWorkbook } from './ont-bulk';
 import { normalizeSerial, SERIAL_PATTERN } from './serial';
 import { round2 } from './report-format';
 import {
@@ -345,6 +346,49 @@ export class TechnicianStockService {
 
     await this.logSlip('STOCK_ISSUED', actor, supervisor.id, batchId, lines, dto.reference, dto.request_id);
     return this.batch(batchId);
+  }
+
+  /**
+   * Checks an Excel file of ONT serials before they are issued. Nothing is written.
+   * Confirming still goes through issue(), so the slip, quantities, and audit stay the same.
+   */
+  async previewOntIssue(buffer: Buffer) {
+    const sheet = await readOntWorkbook(buffer);
+    const serials = [
+      ...new Set(sheet.map((row) => normalizeSerial(row.serialRaw)).filter((serial): serial is string => Boolean(serial))),
+    ];
+    const [items, units] = await Promise.all([
+      this.prisma.inventoryItem.findMany({
+        where: { active: true },
+        select: { id: true, code: true, name: true, category: true, serialized: true, active: true },
+      }),
+      serials.length
+        ? this.prisma.serialUnit.findMany({
+            where: { serial_number: { in: serials } },
+            select: { serial_number: true, item_id: true, status: true, technician_user_id: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const holderIds = [...new Set(units.map((unit) => unit.technician_user_id).filter((id): id is string => Boolean(id)))];
+    const holders = holderIds.length
+      ? await this.prisma.user.findMany({ where: { id: { in: holderIds } }, select: { id: true, name: true } })
+      : [];
+    const names = new Map(holders.map((holder) => [holder.id, holder.name]));
+    const rows = classifyOntIssueRows(
+      sheet,
+      items,
+      units.map((unit) => ({
+        serial_number: unit.serial_number,
+        item_id: unit.item_id,
+        status: unit.status,
+        holder_name: unit.technician_user_id ? names.get(unit.technician_user_id) ?? null : null,
+      })),
+    );
+    return {
+      rows,
+      valid: rows.filter((row) => row.ok).length,
+      invalid: rows.filter((row) => !row.ok).length,
+    };
   }
 
   /** Any holder → store (good or faulty). A supervisor can only return their own stock. */

@@ -30,6 +30,7 @@ import {
   type StockTechnician,
 } from "@/lib/inventory";
 import { AddItemPicker } from "./add-item-picker";
+import { OntBulkPanel, type OntPreview } from "./ont-bulk-panel";
 import { NoticeLine, ScanField, SerialChips, SerialText, type Notice } from "./serial-scan";
 
 type Condition = "GOOD" | "FAULTY";
@@ -81,6 +82,15 @@ type ReturnLine = {
 
 function lineKey() {
   return Math.random().toString(36).slice(2, 10);
+}
+
+function groupOntRows(rows: OntPreview["rows"]) {
+  const grouped = new Map<string, string[]>();
+  for (const row of rows) {
+    if (!row.ok || !row.item_id || !row.serial) continue;
+    grouped.set(row.item_id, [...(grouped.get(row.item_id) ?? []), row.serial]);
+  }
+  return grouped;
 }
 
 function HolderSelect({
@@ -153,6 +163,8 @@ export function IssueStockDialog({
   const [flags, setFlags] = React.useState<Record<string, string>>({});
   const [notices, setNotices] = React.useState<Record<string, Notice>>({});
   const [cameraLine, setCameraLine] = React.useState<string | null>(null);
+  const [entry, setEntry] = React.useState<"scan" | "file">("scan");
+  const [bulk, setBulk] = React.useState<OntPreview | null>(null);
   const slipKey = React.useRef(newSlipKey("iss"));
   // Scanners fire faster than React re-renders; read the latest lines from here.
   const linesRef = React.useRef(lines);
@@ -171,6 +183,8 @@ export function IssueStockDialog({
     setCameraLine(null);
     setPickerOpen(false);
     setShowErrors(false);
+    setEntry("scan");
+    setBulk(null);
     slipKey.current = newSlipKey("iss");
     axiosInterceptorInstance
       .get<InventoryItem[]>("/inventory/items")
@@ -217,7 +231,11 @@ export function IssueStockDialog({
     }
     return "";
   });
-  const invalid = !technician || !lines.length || errors.some(Boolean);
+  const fileMode = entry === "file" && !request;
+  const bulkReady = Boolean(
+    bulk && bulk.rows.length > 0 && bulk.invalid === 0 && bulk.rows.every((row) => row.ok && row.item_id && row.serial),
+  );
+  const invalid = !technician || (fileMode ? !bulkReady : !lines.length || errors.some(Boolean));
 
   function addItem(itemId: string) {
     const item = items.find((candidate) => candidate.id === itemId);
@@ -298,21 +316,28 @@ export function IssueStockDialog({
     }
     setBusy(true);
     try {
+      const fileLines = fileMode && bulk
+        ? [...groupOntRows(bulk.rows)].map(([itemId, serials]) => ({ item_id: itemId, serial_numbers: serials }))
+        : null;
+      const note = notes.trim();
       await axiosInterceptorInstance.post("/inventory/stock/issue", {
         technician_user_id: technician,
         reference: reference.trim() || undefined,
-        notes: notes.trim() || undefined,
+        notes: fileLines ? [note, "Issued from an Excel file."].filter(Boolean).join(" ") : note || undefined,
         idempotency_key: slipKey.current,
         request_id: request?.id,
-        lines: lines.map((line) =>
-          line.item.serialized
-            ? { item_id: line.item.id, serial_numbers: line.serials }
-            : { item_id: line.item.id, quantity: Number(line.quantity), unit: line.unit },
-        ),
+        lines:
+          fileLines ??
+          lines.map((line) =>
+            line.item.serialized
+              ? { item_id: line.item.id, serial_numbers: line.serials }
+              : { item_id: line.item.id, quantity: Number(line.quantity), unit: line.unit },
+          ),
       });
+      const count = fileLines ? fileLines.reduce((sum, line) => sum + line.serial_numbers.length, 0) : lines.length;
       const name =
         toSelf && technician === toSelf.id ? "you" : supervisors.find((holder) => holder.id === technician)?.name ?? "supervisor";
-      toast.success(`Issued ${lines.length} item${lines.length === 1 ? "" : "s"} to ${name}`);
+      toast.success(fileLines ? `Issued ${count} ONT${count === 1 ? "" : "s"} to ${name}` : `Issued ${count} item${count === 1 ? "" : "s"} to ${name}`);
       onClose();
       onDone();
     } catch (error) {
@@ -340,12 +365,32 @@ export function IssueStockDialog({
             </DialogTitle>
             <DialogDescription>
               {toSelf && !request
-                ? "These items move from the store into your stock. Hand them to a technician when you are ready. Scan each ONT so it stays tracked."
-                : "These items go to one supervisor, who hands them to their technicians. Scan each ONT so it stays tracked."}
+                ? "These items move from the store into your stock. Scan a few ONTs, or upload an Excel file when there are many."
+                : request
+                  ? "These items go to one supervisor, who hands them to their technicians. Scan each ONT so it stays tracked."
+                  : "These items go to one supervisor. Scan a few ONTs, or upload an Excel file when there are many."}
             </DialogDescription>
           </DialogHeader>
 
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 py-4">
+            {!request && (
+              <div className="flex gap-1 rounded-lg bg-muted p-1">
+                <button
+                  type="button"
+                  className={`flex-1 rounded-md px-3 py-1.5 text-sm ${entry === "scan" ? "bg-card font-medium shadow-sm" : "text-muted-foreground"}`}
+                  onClick={() => setEntry("scan")}
+                >
+                  A few items
+                </button>
+                <button
+                  type="button"
+                  className={`flex-1 rounded-md px-3 py-1.5 text-sm ${entry === "file" ? "bg-card font-medium shadow-sm" : "text-muted-foreground"}`}
+                  onClick={() => setEntry("file")}
+                >
+                  Many ONTs from Excel
+                </button>
+              </div>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               {toSelf && !request ? (
                 <div className="space-y-1.5">
@@ -373,6 +418,23 @@ export function IssueStockDialog({
               </div>
             </div>
 
+            {fileMode ? (
+              <OntBulkPanel
+                preview={bulk}
+                busy={busy}
+                onPreview={(next) => {
+                  setBulk(next);
+                  slipKey.current = newSlipKey("iss");
+                }}
+                onDropInvalid={() =>
+                  setBulk((current) => {
+                    if (!current) return current;
+                    const rows = current.rows.filter((row) => row.ok);
+                    return { rows, valid: rows.length, invalid: 0 };
+                  })
+                }
+              />
+            ) : (
             <div className="space-y-3">
               {lines.map((line, index) => {
                 const error = showErrors ? errors[index] : "";
@@ -480,7 +542,15 @@ export function IssueStockDialog({
               />
               {showErrors && !lines.length && <p className="text-xs text-destructive">Add at least one item.</p>}
             </div>
+            )}
 
+            {fileMode && showErrors && !bulkReady && (
+              <p className="text-xs text-destructive">
+                {bulk?.invalid
+                  ? "Fix the problem rows, or leave them out, before issuing."
+                  : "Upload an Excel file of ONTs."}
+              </p>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="issue-notes">Notes (optional)</Label>
               <Input id="issue-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} />
@@ -493,7 +563,7 @@ export function IssueStockDialog({
             </Button>
             <Button type="submit" disabled={busy}>
               {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-              {request ? "Issue and close request" : "Issue items"}
+              {request ? "Issue and close request" : fileMode && bulk ? `Issue ${bulk.valid} ONT${bulk.valid === 1 ? "" : "s"}` : "Issue items"}
             </Button>
           </DialogFooter>
         </form>

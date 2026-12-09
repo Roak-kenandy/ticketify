@@ -8,8 +8,10 @@ import { useTheme } from "next-themes";
 import { usePreferences } from "@/components/preferences-provider";
 import type { ThemePreference } from "@/lib/preferences";
 import {
+  BookOpen,
   ChevronsLeft,
   ChevronsRight,
+  CircleHelp,
   LogOut,
   Menu,
   Monitor,
@@ -235,6 +237,44 @@ export function AppShell({ access = "any", fullBleed, children }: AppShellProps)
   );
 }
 
+function HelpNav({ pathname, collapsed }: { pathname: string; collapsed: boolean }) {
+  const active = pathname === "/help" || pathname.startsWith("/help/");
+  return (
+    <div>
+      {collapsed ? (
+        <div className="mx-auto mb-2 h-px w-6 bg-sidebar-border" />
+      ) : (
+        <p className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-sidebar-muted">
+          Help
+        </p>
+      )}
+      <Link
+        href="/help"
+        title={collapsed ? "Help & Documentation" : undefined}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "group relative flex h-9 items-center gap-3 rounded-md text-sm font-medium transition-colors",
+          collapsed ? "justify-center px-0" : "px-2.5",
+          active
+            ? "bg-sidebar-accent text-sidebar-accent-foreground"
+            : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
+        )}
+      >
+        {active && (
+          <span aria-hidden className="absolute -left-3 top-1.5 h-6 w-1 rounded-r-full bg-primary" />
+        )}
+        <BookOpen
+          className={cn(
+            "h-[18px] w-[18px]",
+            active ? "text-sidebar-accent-foreground" : "text-sidebar-muted group-hover:text-sidebar-foreground",
+          )}
+        />
+        {collapsed ? <span className="sr-only">Help & Documentation</span> : <span className="truncate">Help & Documentation</span>}
+      </Link>
+    </div>
+  );
+}
+
 function SidebarContent({
   pathname,
   user,
@@ -336,6 +376,7 @@ function SidebarContent({
             </ul>
           </div>
         ))}
+        <HelpNav pathname={pathname} collapsed={collapsed} />
       </nav>
 
       <div className="shrink-0 space-y-1 border-t border-sidebar-border p-3">
@@ -439,6 +480,12 @@ function UserMenu({
           )}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link href="/help">
+            <CircleHelp className="mr-2 h-4 w-4" />
+            Help & Documentation
+          </Link>
+        </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link href="/settings">
             <Settings className="mr-2 h-4 w-4" />

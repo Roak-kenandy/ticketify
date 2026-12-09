@@ -3,15 +3,24 @@
 import * as React from "react";
 import moment from "moment";
 import { toast } from "sonner";
-import { ClipboardList, Download, PackageMinus, PackagePlus, ScanLine, Search, X } from "lucide-react";
+import { ChevronDown, ClipboardList, Download, PackagePlus, ScanLine, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs } from "@/components/ui/tabs";
 import { PageHeader } from "@/components/app/page-header";
+import { HelpLink } from "@/components/help/help-center";
 import { EmptyState } from "@/components/app/empty-state";
 import { FilterBar, FilterField, TableSkeletonRows } from "@/components/app/filter-bar";
 import { Pagination, paginate } from "@/components/app/pagination";
@@ -286,67 +295,73 @@ export default function TechnicianStockPage() {
       <PageHeader
         title="Stock"
         description={
-          selfIssue
-            ? "Take items from the store for yourself, then hand them to your technicians. You only see your own stock and your technicians."
-            : store
-              ? "Issue stock from the store to a supervisor. They hand it to their technicians. Every ONT is tracked by serial number."
-              : "Request stock from the store, then hand it to your technicians."
+          <span>
+            {selfIssue
+              ? "Give stock to your technicians. Other stock actions covers getting stock from the store, sending it back, and taking unused items back. "
+              : store
+                ? "Issue stock from the store to a supervisor. They hand it to their technicians. "
+                : "Give stock to your technicians. Ask the store for more when you run low. "}
+            <HelpLink slug={store && !supervisor ? "issue-to-supervisor" : "stock"}>How stock works</HelpLink>
+          </span>
         }
         actions={
           selfIssue ? (
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => setDialog("return")}>
-                <PackageMinus className="h-4 w-4" />
-                Return to store
-              </Button>
-              <Button variant="outline" onClick={() => setHandover("takeback")}>
-                <PackageMinus className="h-4 w-4" />
-                Take back
-              </Button>
-              <Button variant="outline" onClick={() => setHandover("handout")}>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button onClick={() => setHandover("handout")}>
                 <ScanLine className="h-4 w-4" />
-                Hand out to technician
+                Give to a technician
               </Button>
-              <Button variant="outline" onClick={() => setRecording(true)}>
-                <PackagePlus className="h-4 w-4" />
-                Record existing stock
-              </Button>
-              <Button onClick={() => setDialog("issue")}>
-                <PackagePlus className="h-4 w-4" />
-                Issue to me
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline">
+                    Other stock actions
+                    <ChevronDown className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-72">
+                  <DropdownMenuLabel>Your stock</DropdownMenuLabel>
+                  <DropdownMenuItem onSelect={() => setDialog("issue")}>Get stock from the store</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setDialog("return")}>Return stock to the store</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>A technician</DropdownMenuLabel>
+                  <DropdownMenuItem onSelect={() => setHandover("takeback")}>Take unused stock back</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setRecording(true)}>Record stock they already have</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           ) : store ? (
             <div className="flex flex-wrap gap-2">
               <DesktopAlertsButton />
               <Button variant="outline" onClick={() => setDialog("return")}>
-                <PackageMinus className="h-4 w-4" />
-                Record return
+                Record a return
               </Button>
               <Button onClick={() => setDialog("issue")}>
-                <PackagePlus className="h-4 w-4" />
-                Issue to supervisor
+                Issue to a supervisor
               </Button>
             </div>
           ) : supervisor ? (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <DesktopAlertsButton />
-              <Button variant="outline" onClick={() => setRequesting(true)}>
-                <ClipboardList className="h-4 w-4" />
-                Request stock
-              </Button>
-              <Button variant="outline" onClick={() => setHandover("takeback")}>
-                <PackageMinus className="h-4 w-4" />
-                Take back
-              </Button>
               <Button onClick={() => setHandover("handout")}>
                 <ScanLine className="h-4 w-4" />
-                Hand out to technician
+                Give to a technician
               </Button>
-              <Button variant="outline" onClick={() => setRecording(true)}>
-                <PackagePlus className="h-4 w-4" />
-                Record existing stock
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline">
+                    Other stock actions
+                    <ChevronDown className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-72">
+                  <DropdownMenuItem onSelect={() => setRequesting(true)}>
+                    <ClipboardList className="h-4 w-4" />
+                    Request stock from the store
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setHandover("takeback")}>Take unused stock back</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setRecording(true)}>Record stock they already have</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           ) : null
         }

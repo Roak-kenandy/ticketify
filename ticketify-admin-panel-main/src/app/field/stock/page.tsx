@@ -3,6 +3,7 @@
 import { Package, RefreshCw } from "lucide-react";
 import React from "react";
 import { ScreenHeader } from "@/components/field/shell/headers";
+import Link from "next/link";
 import { EmptyState, ErrorState, Skeleton } from "@/components/field/ui/state-views";
 import { cn } from "@/lib/field/cn";
 import { fieldCardGrid, fieldContainer } from "@/lib/field/layout";
@@ -24,7 +25,10 @@ export default function MyStockPage() {
           <p className="text-sm text-gray2">
             {stock?.restricted === false
               ? "You can record any catalog item; this list shows what is issued to you."
-              : "Only these items can be recorded on your tickets."}
+              : "Only these items can be recorded on your tickets."}{" "}
+            <Link href="/field/help?article=role-technician" className="font-semibold text-primary">
+              Help
+            </Link>
           </p>
           <button
             type="button"

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -9,8 +10,11 @@ import {
   Query,
   Req,
   Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { JwtGuard } from 'src/auth/guard';
 import {
@@ -33,6 +37,7 @@ import {
   InventoryReportQuery,
   InventoryReportService,
 } from './inventory-report.service';
+import { ontIssueTemplate } from './ont-bulk';
 import {
   StockHandoverDto,
   StockIssueDto,
@@ -203,6 +208,33 @@ export class InventoryController {
   @Post('stock/issue')
   issueStock(@Req() req: AuthedRequest, @Body() body: StockIssueDto) {
     return this.stock.issue(req.user, body);
+  }
+
+  /** Blank workbook for issuing many ONTs at once. */
+  @UseGuards(JwtGuard)
+  @Access(STORE_EDIT)
+  @Get('stock/issue/ont-template')
+  async downloadOntIssueTemplate(@Res() res: Response) {
+    const body = await ontIssueTemplate();
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="ont-issue-template.xlsx"');
+    res.send(body);
+  }
+
+  /** Reads an ONT workbook and reports which rows can be issued. Nothing is saved. */
+  @UseGuards(JwtGuard)
+  @Access(STORE_EDIT)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 2 * 1024 * 1024, files: 1 } }))
+  @Post('stock/issue/ont-file')
+  previewOntIssue(@UploadedFile() file?: Express.Multer.File) {
+    if (!file?.buffer?.length) {
+      throw new BadRequestException('Choose the Excel file.');
+    }
+    const name = file.originalname?.toLowerCase() ?? '';
+    if (!name.endsWith('.xlsx')) {
+      throw new BadRequestException('Upload the Excel file as .xlsx. Download the template if you need a blank one.');
+    }
+    return this.stock.previewOntIssue(file.buffer);
   }
 
   /** Supervisor or technician → store. */

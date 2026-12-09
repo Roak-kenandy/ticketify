@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageHeader } from "@/components/app/page-header";
+import { HelpLink } from "@/components/help/help-center";
 import { EmptyState } from "@/components/app/empty-state";
 import { FilterBar, FilterField, TableSkeletonRows } from "@/components/app/filter-bar";
 import { Pagination, paginate } from "@/components/app/pagination";
@@ -178,7 +179,12 @@ export default function ProvisioningLogPage() {
     <>
       <PageHeader
         title="Provisioning log"
-        description="Every INCA action started from a ticket, with each stage, retry and result. Passwords are never stored."
+        description={
+          <span>
+            Every INCA action started from a ticket, with each stage, retry and result. Passwords are never stored.{" "}
+            <HelpLink slug="provisioning-log">How to read a run</HelpLink>
+          </span>
+        }
         actions={
           <Button variant="outline" onClick={() => load()} disabled={loading}>
             <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
