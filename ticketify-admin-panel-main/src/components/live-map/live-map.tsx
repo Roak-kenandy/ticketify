@@ -1,7 +1,13 @@
 "use client";
 
 import * as React from "react";
-import GoogleMap from "google-maps-react-markers";
+import Map, { Layer, Marker, NavigationControl, Source, type MapRef } from "react-map-gl/maplibre";
+import { setWorkerUrl } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+
+if (typeof window !== "undefined") {
+  setWorkerUrl("/maplibre-gl-worker.mjs");
+}
 import moment from "moment";
 import { useTheme } from "next-themes";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -9,7 +15,6 @@ import { Crosshair, Info, Loader2, MapPinOff, Users, X } from "lucide-react";
 import axios from "@/lib/axios-interceptor";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { DARK_MAP_STYLES, LIGHT_MAP_STYLES } from "./map-styles";
 import { TechnicianPanel, type PresenceFilter } from "./technician-panel";
 import { TechnicianMarker, WaypointMarker } from "./technician-marker";
 import { PlaybackControls, TechnicianDetailsPanel } from "./technician-details";
@@ -22,20 +27,13 @@ import {
   type TechnicianDetails,
 } from "./types";
 
-const MAPS_API_KEY =
-  process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? "";
+const LIGHT_STYLE = "https://tiles.openfreemap.org/styles/positron";
+const DARK_STYLE = "https://tiles.openfreemap.org/styles/dark";
 const DEFAULT_CENTER = { lat: 4.1752, lng: 73.5095 };
 const DEFAULT_ZOOM = 13;
 const FOCUS_ZOOM = 17;
 const TECHNICIAN_POLL_MS = 10_000;
 const DETAILS_POLL_MS = 15_000;
-const MAP_OPTIONS = {
-  disableDefaultUI: true,
-  zoomControl: true,
-  fullscreenControl: false,
-  clickableIcons: false,
-  gestureHandling: "greedy",
-};
 
 export function LiveMap() {
   const { resolvedTheme } = useTheme();
@@ -55,10 +53,9 @@ export function LiveMap() {
   const [detailsError, setDetailsError] = React.useState(false);
   const [drawerHidden, setDrawerHidden] = React.useState(false);
 
-  const mapRef = React.useRef<any>(null);
-  const mapsRef = React.useRef<any>(null);
-  const polylineRef = React.useRef<any>(null);
-  const [mapReady, setMapReady] = React.useState(false);
+  const mapRef = React.useRef<MapRef>(null);
+  const mapLoaded = React.useRef(false);
+  const [mapError, setMapError] = React.useState(false);
 
   const fetchTechnicians = React.useCallback(async () => {
     try {
@@ -111,8 +108,11 @@ export function LiveMap() {
   const panTo = React.useCallback((target: LatLng, zoom?: number) => {
     const map = mapRef.current;
     if (!map) return;
-    map.panTo(target);
-    if (zoom) map.setZoom(zoom);
+    map.easeTo({
+      center: [target.lng, target.lat],
+      zoom: zoom ?? map.getZoom(),
+      duration: 400,
+    });
   }, []);
 
   const playback = usePathPlayback(details?.locationTracking?.last8Hours, panTo);
@@ -160,38 +160,17 @@ export function LiveMap() {
     playback.play();
   }, [playback]);
 
-  React.useEffect(() => {
-    if (!mapReady) return;
-    mapRef.current?.setOptions({
-      styles: resolvedTheme === "dark" ? DARK_MAP_STYLES : LIGHT_MAP_STYLES,
-    });
-  }, [mapReady, resolvedTheme]);
-
-  React.useEffect(() => {
-    const maps = mapsRef.current;
-    const map = mapRef.current;
-    polylineRef.current?.setMap(null);
-    polylineRef.current = null;
-    if (!mapReady || !maps || !map || !playback.active || playback.path.length < 2) return;
-    polylineRef.current = new maps.Polyline({
-      path: playback.path.map((entry) => entry.coords),
-      strokeColor: resolvedTheme === "dark" ? "#4fa8f5" : "#003366",
-      strokeOpacity: 0.75,
-      strokeWeight: 4,
-      geodesic: true,
-      map,
-    });
-    return () => {
-      polylineRef.current?.setMap(null);
-      polylineRef.current = null;
+  const routeLine = React.useMemo(() => {
+    if (!playback.active || playback.path.length < 2) return null;
+    return {
+      type: "Feature" as const,
+      properties: {},
+      geometry: {
+        type: "LineString" as const,
+        coordinates: playback.path.map((entry) => [entry.coords.lng, entry.coords.lat]),
+      },
     };
-  }, [mapReady, playback.active, playback.path, resolvedTheme]);
-
-  const onGoogleApiLoaded = React.useCallback(({ map, maps }: { map: any; maps: any }) => {
-    mapRef.current = map;
-    mapsRef.current = maps;
-    setMapReady(true);
-  }, []);
+  }, [playback.active, playback.path]);
 
   const located = React.useMemo(
     () =>
@@ -205,8 +184,7 @@ export function LiveMap() {
 
   const fitAll = React.useCallback(() => {
     const map = mapRef.current;
-    const maps = mapsRef.current;
-    if (!map || !maps || located.length === 0) {
+    if (!map || located.length === 0) {
       panTo(DEFAULT_CENTER, DEFAULT_ZOOM);
       return;
     }
@@ -214,9 +192,23 @@ export function LiveMap() {
       panTo(located[0].coords, FOCUS_ZOOM);
       return;
     }
-    const bounds = new maps.LatLngBounds();
-    located.forEach(({ coords }) => bounds.extend(coords));
-    map.fitBounds(bounds, 64);
+    let west = Infinity;
+    let south = Infinity;
+    let east = -Infinity;
+    let north = -Infinity;
+    for (const { coords } of located) {
+      west = Math.min(west, coords.lng);
+      south = Math.min(south, coords.lat);
+      east = Math.max(east, coords.lng);
+      north = Math.max(north, coords.lat);
+    }
+    map.fitBounds(
+      [
+        [west, south],
+        [east, north],
+      ],
+      { padding: 64, maxZoom: FOCUS_ZOOM, duration: 400 },
+    );
   }, [located, panTo]);
 
   const withoutLocation = technicians.length - located.length;
@@ -269,43 +261,73 @@ export function LiveMap() {
       </DialogPrimitive.Root>
 
       <div className="relative min-w-0 flex-1 bg-muted">
-        <GoogleMap
-          apiKey={MAPS_API_KEY}
-          defaultCenter={DEFAULT_CENTER}
-          defaultZoom={DEFAULT_ZOOM}
-          options={MAP_OPTIONS}
-          mapMinHeight="100%"
-          onGoogleApiLoaded={onGoogleApiLoaded}
-          loadingContent={<MapStatus loading label="Loading map…" />}
-          idleContent={<MapStatus loading label="Preparing map…" />}
-          errorContent={
-            <MapStatus label="The map couldn't load. Check the Google Maps API key and your connection." />
-          }
+        <div className="absolute inset-0">
+        <Map
+          ref={mapRef}
+          initialViewState={{
+            longitude: DEFAULT_CENTER.lng,
+            latitude: DEFAULT_CENTER.lat,
+            zoom: DEFAULT_ZOOM,
+          }}
+          mapStyle={resolvedTheme === "dark" ? DARK_STYLE : LIGHT_STYLE}
+          style={{ width: "100%", height: "100%" }}
+          attributionControl={{ compact: true }}
+          onLoad={() => {
+            mapLoaded.current = true;
+            setMapError(false);
+          }}
+          onError={(event) => {
+            if (mapLoaded.current) return;
+            const message = event.error?.message ?? "";
+            if (/worker|style|WebGL|Failed to fetch/i.test(message)) setMapError(true);
+          }}
         >
+          <NavigationControl position="bottom-left" showCompass={false} />
+          {routeLine && (
+            <Source id="technician-route" type="geojson" data={routeLine}>
+              <Layer
+                id="technician-route-line"
+                type="line"
+                paint={{
+                  "line-color": resolvedTheme === "dark" ? "#4fa8f5" : "#003366",
+                  "line-width": 4,
+                  "line-opacity": 0.75,
+                }}
+              />
+            </Source>
+          )}
           {playback.active
             ? playback.path.map(({ point, coords }, index) => (
-                <WaypointMarker
-                  key={`${point.created_at}-${index}`}
-                  lat={coords.lat}
-                  lng={coords.lng}
-                  active={index === playback.index}
-                  passed={index < playback.index}
-                  label={`Position at ${moment(point.created_at).format("h:mm A")}`}
-                  onClick={() => playback.seek(index)}
-                />
+                <Marker key={`${point.created_at}-${index}`} longitude={coords.lng} latitude={coords.lat} anchor="center">
+                  <WaypointMarker
+                    lat={coords.lat}
+                    lng={coords.lng}
+                    active={index === playback.index}
+                    passed={index < playback.index}
+                    label={`Position at ${moment(point.created_at).format("h:mm A")}`}
+                    onClick={() => playback.seek(index)}
+                  />
+                </Marker>
               ))
             : located.map(({ technician, coords }) => (
-                <TechnicianMarker
-                  key={technician.id}
-                  lat={coords.lat}
-                  lng={coords.lng}
-                  technician={technician}
-                  selected={technician.id === selectedId}
-                  highlighted={technician.id === hoveredId}
-                  onSelect={selectTechnician}
-                />
+                <Marker key={technician.id} longitude={coords.lng} latitude={coords.lat} anchor="center">
+                  <TechnicianMarker
+                    lat={coords.lat}
+                    lng={coords.lng}
+                    technician={technician}
+                    selected={technician.id === selectedId}
+                    highlighted={technician.id === hoveredId}
+                    onSelect={selectTechnician}
+                  />
+                </Marker>
               ))}
-        </GoogleMap>
+        </Map>
+        </div>
+        {mapError && (
+          <div className="absolute inset-0">
+            <MapStatus label="The map picture couldn't load. The technician list is still available." />
+          </div>
+        )}
 
         <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap items-center gap-2">
           <Button
@@ -329,7 +351,7 @@ export function LiveMap() {
         {!playback.active && (
           <div
             className={cn(
-              "absolute bottom-6 right-3 transition-[right]",
+              "absolute bottom-12 right-3 transition-[right]",
               showDrawer && "sm:right-[412px]",
             )}
           >

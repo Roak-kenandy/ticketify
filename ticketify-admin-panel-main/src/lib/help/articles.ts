@@ -178,7 +178,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       "Use Fit all technicians to bring every shared position into view.",
       "If a route is available, play it, pause it, change the speed, or exit playback.",
     ] },
-    { type: "note", tone: "warning", text: "If the map area reports a Google Maps billing error, the key for this environment is not allowed to draw the map. An administrator has to enable billing on that key. mPro cannot invent the map." },
+    { type: "note", tone: "info", text: "The map picture comes from OpenFreeMap, using OpenStreetMap data. There is no map key. If those tiles are unavailable the map area stays empty, and the technician list still loads." },
   ], ["field-tracking", "faq-map"]),
 
   screenArticle("medianet-dashboard", "Medianet Dashboard", "operations", "dashboard", "Open Medianet ticket work, by team.", [
@@ -636,7 +636,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         "Stock holder is the supervisor. Store without stock holder is the store team. Field technician is the phone app, and that role also needs the Technician app screen.",
         "Dashboards, the operations board, reports, and finance are their own screens. Full access does not turn a dashboard into the field ticket.",
         "Do not deactivate a user to clear their stock. Move the stock first.",
-        "A Maps billing error on the live map is the map key, not a role setting.",
+        "A blank map picture is the tile service, not a role setting. The technician list still loads.",
       ] },
     ],
   }),
@@ -716,13 +716,13 @@ export const HELP_ARTICLES: HelpArticle[] = [
   article({
     slug: "faq-map",
     title: "The map does not draw",
-    summary: "When Google Maps refuses to load.",
+    summary: "When the map picture is missing but the technician list is there.",
     category: "faq",
     audience: { screens: ["live_map"] },
     related: ["live-map", "field-tracking"],
     blocks: [
-      { type: "p", text: "A BillingNotEnabledMapError means the Google Maps key used by this environment does not have billing enabled. Technicians can still share location. The map tiles will not draw until an administrator enables billing for that key. Changing your role does not fix it." },
-      { type: "p", text: "If the map loads but a person is missing, they are not sharing a recent location. That is Location tracking on their phone, not a map-key fault." },
+      { type: "p", text: "The map picture is loaded from OpenFreeMap. If that service is unreachable, the map area stays empty. The technician list, search, and details still work, and phones keep sending location. Changing a role does not fix a missing picture. Refresh the page once the connection is back." },
+      { type: "p", text: "If the map loads but a person is missing, they are not sharing a recent location. That is Location tracking on their phone." },
     ],
   }),
 ];

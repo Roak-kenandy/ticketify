@@ -12,22 +12,19 @@ const apiOrigin = origin(
   process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:3333/api/v1",
 );
 
-const googleMaps = [
-  "https://maps.googleapis.com",
-  "https://maps.gstatic.com",
-  "https://*.googleapis.com",
-  "https://*.gstatic.com",
-];
+const mapTiles = "https://tiles.openfreemap.org";
 
 const contentSecurityPolicy = [
   "default-src 'self'",
   // Next.js inlines its bootstrap scripts; dev mode additionally needs eval for HMR.
-  `script-src 'self' 'unsafe-inline' ${isProduction ? "" : "'unsafe-eval'"} ${googleMaps.join(" ")}`,
+  // blob: lets MapLibre start its tile worker.
+  `script-src 'self' 'unsafe-inline' blob: ${isProduction ? "" : "'unsafe-eval'"}`,
   `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`,
-  `img-src 'self' data: blob: https://medianet.mv ${googleMaps.join(" ")} ${apiOrigin}`,
+  `img-src 'self' data: blob: https://medianet.mv ${mapTiles} ${apiOrigin}`,
   "media-src 'self' blob:",
   `font-src 'self' data: https://fonts.gstatic.com`,
-  `connect-src 'self' ${apiOrigin} ${googleMaps.join(" ")} ${isProduction ? "" : "ws: http://127.0.0.1:* http://localhost:*"}`,
+  `connect-src 'self' ${apiOrigin} ${mapTiles} ${isProduction ? "" : "ws: http://127.0.0.1:* http://localhost:*"}`,
+  "worker-src 'self' blob:",
   "frame-src 'none'",
   "frame-ancestors 'none'",
   "object-src 'none'",
