@@ -33,8 +33,9 @@ export type TrackingState = {
 };
 
 /**
- * mPro Location Tracker sends about every 15 s, moving or still. A minute without a post means the
- * phone is not reaching the server. Older clients that never report motion keep the longer silence.
+ * A moving phone sends about every 15 s, so a minute of silence means it is not reaching the server.
+ * A stationary phone does not. Android often holds those posts for several minutes, and the
+ * stationary window below is what keeps an Available technician on the map.
  */
 export const TRACKING_RULES = {
   movingSilenceMs: 3 * 60 * 1000,
@@ -74,8 +75,9 @@ export function trackingSignal(
   }
   const heardAt = Math.max(...heard);
   const silence = now - heardAt;
-  // mPro sends is_moving on every post. Silence past a minute is a missing connection, not a parked technician.
-  if (typeof device?.is_moving === "boolean" && silence > TRACKING_RULES.connectionSilenceMs) {
+  // Only a phone that is actually moving is expected every 15 s. A parked phone stays
+  // Available through the longer stationary window.
+  if (device?.is_moving === true && silence > TRACKING_RULES.connectionSilenceMs) {
     return { kind: "no_connection", heardAt };
   }
   const stationary = device?.is_moving === false;

@@ -29,8 +29,8 @@ export type TrackingSetup = {
 };
 
 /**
- * Same rules as the admin live map: a moving phone sends every 15 s (60 s on older setups); a stationary one only
- * sends its heartbeat (5 min, which Android may stretch to ~10 min).
+ * Same rules as the admin live map. A moving phone sends about every 15 s. A stationary one can
+ * go several minutes between posts, so that silence is not treated as offline.
  */
 export const TRACKING_RULES = {
   movingSilenceMs: 3 * 60 * 1000,
@@ -91,7 +91,7 @@ export function isTrackingStale(setup: TrackingSetup | null): boolean {
     return true;
   }
   const silence = Date.now() - Date.parse(heard);
-  if (typeof setup?.is_moving === "boolean" && silence > TRACKING_RULES.connectionSilenceMs) {
+  if (setup?.is_moving === true && silence > TRACKING_RULES.connectionSilenceMs) {
     return true;
   }
   const limit = setup?.is_moving === true ? TRACKING_RULES.movingSilenceMs : TRACKING_RULES.stationarySilenceMs;

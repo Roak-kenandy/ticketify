@@ -128,7 +128,7 @@ export default function DashboardPage() {
           <InlineBanner
             icon={MapPinOff}
             message={
-              typeof tracking.is_moving === "boolean" && lastHeardAt(tracking)
+              tracking.is_moving === true && lastHeardAt(tracking)
                 ? `No Wi-Fi or mobile data since ${moment(lastHeardAt(tracking)).format("h:mm A")}. The tracker is still on. A point is sent when a connection returns.`
                 : lastHeardAt(tracking)
                   ? `No location received since ${moment(lastHeardAt(tracking)).format("h:mm A, DD MMM")}. Open the tracker and make sure it is still on.`
