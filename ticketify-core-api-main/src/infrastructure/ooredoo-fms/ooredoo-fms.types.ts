@@ -106,6 +106,29 @@ export type FmsAddressForm = {
   countries: FmsSelectOption[];
 };
 
+/**
+ * Customer fields on the installation contract form.
+ * A new-connection serial is posted to field/assign_sim_serial with these values.
+ */
+export type FmsInstallationSerialForm = {
+  firstname: string;
+  middlename: string;
+  lastname: string;
+  mobile: string;
+  phone_home: string;
+  phone_work: string;
+  email: string;
+  address1: string;
+  address2: string;
+  street: string;
+  company: string;
+  zip: string;
+  /** Fiber is option value 1 on the FMS storage-medium select. */
+  storage_medium_type: string;
+  contract_type: string;
+  ticket_id: string;
+};
+
 /** Hidden fields on the FMS customer "Change SIM / serial" form. */
 export type FmsSimChangeForm = {
   account_id: string;

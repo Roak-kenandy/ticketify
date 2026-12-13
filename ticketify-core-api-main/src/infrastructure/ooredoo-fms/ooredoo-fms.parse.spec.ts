@@ -208,6 +208,63 @@ describe('Ooredoo FMS DataTables row parse', () => {
   });
 });
 
+describe('FMS installation serial form', () => {
+  const client = new OoredooFmsClient(
+    new ConfigService({ OOREDOO_FMS_ENABLED: 'false' }),
+  );
+
+  it('reads the new-connection customer fields and the Fiber type', () => {
+    const html = `
+      <form method="post" action="https://www.ooredoo.mv/webapps/FMS/public/tickets/contract_info" id="RegisterValidation">
+        <input type="hidden" name="_token" value="secret-token">
+        <input name="firstname" value="Fathimath Rausha">
+        <input name="middlename" value="">
+        <input name="lastname" value="Fathimath Rausha">
+        <input name="mobile" value="9609408797">
+        <input name="phone_home" value="">
+        <input name="phone_work" value="">
+        <input name="email" value="person@example.com">
+        <input name="address1" value="M.Peace Lilly">
+        <input name="address2" value="M.Peace Lilly">
+        <input name="street" value="Handhuvaree hingun">
+        <input name="company" value="-">
+        <input name="zip" value="">
+        <select name="storage_medium_type">
+          <option value="">Select Option</option>
+          <option value="3">Dummy</option>
+          <option value="1">Fiber</option>
+          <option value="2">Docsis</option>
+        </select>
+        <input name="storage_medium" type="text">
+        <input type="hidden" name="contract_type" value="postpaid">
+        <input type="hidden" name="ticket_id" value="178457">
+      </form>
+    `;
+    expect(client.parseInstallationSerialForm(html)).toEqual({
+      firstname: 'Fathimath Rausha',
+      middlename: '',
+      lastname: 'Fathimath Rausha',
+      mobile: '9609408797',
+      phone_home: '',
+      phone_work: '',
+      email: 'person@example.com',
+      address1: 'M.Peace Lilly',
+      address2: 'M.Peace Lilly',
+      street: 'Handhuvaree hingun',
+      company: '-',
+      zip: '',
+      storage_medium_type: '1',
+      contract_type: 'postpaid',
+      ticket_id: '178457',
+    });
+  });
+
+  it('ignores a ticket page that has no installation contract form', () => {
+    const html = `<form action="/customers/sim_num_change"><input name="new_sim_serial"></form>`;
+    expect(client.parseInstallationSerialForm(html)).toBeNull();
+  });
+});
+
 describe('FMS serial change form', () => {
   const client = new OoredooFmsClient(
     new ConfigService({ OOREDOO_FMS_ENABLED: 'false' }),

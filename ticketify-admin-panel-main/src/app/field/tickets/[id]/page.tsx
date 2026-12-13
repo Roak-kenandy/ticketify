@@ -236,6 +236,10 @@ export default function TicketDetailsPage() {
   const view = data ?? seedTicket;
   const isOoredoo =
     user?.source === "OOREDOO" || view?.source === "OOREDOO";
+  const addingInstallationSerial =
+    isOoredoo &&
+    !data?.fms?.serial_number &&
+    /installation/i.test(data?.categories?.[0]?.name ?? "");
   const helpers: { user_id: string; name?: string | null; email?: string }[] = Array.isArray(
     data?.helpers,
   )
@@ -564,6 +568,7 @@ export default function TicketDetailsPage() {
             <FmsChangeRow
               label="Serial number"
               value={data?.fms?.serial_number}
+              actionLabel={addingInstallationSerial ? "Add" : "Change"}
               onChange={() => openFmsEdit("serial")}
             />
           </Section>
@@ -981,6 +986,7 @@ export default function TicketDetailsPage() {
         ticketId={ticketId}
         field={fmsEditField}
         currentSerial={data?.fms?.serial_number}
+        addingInstallationSerial={addingInstallationSerial}
         visible={modal === "fms-edit"}
         onClose={closeModal}
         onSuccess={refreshAfterChange}
@@ -1036,10 +1042,12 @@ function Section({
 function FmsChangeRow({
   label,
   value,
+  actionLabel = "Change",
   onChange,
 }: {
   label: string;
   value?: string;
+  actionLabel?: string;
   onChange: () => void;
 }) {
   return (
@@ -1049,7 +1057,7 @@ function FmsChangeRow({
         <span className="block break-words text-sm font-medium text-ink">{value || "—"}</span>
       </div>
       <button type="button" onClick={onChange} className="shrink-0 text-[13px] font-semibold text-primary">
-        Change
+        {actionLabel}
       </button>
     </div>
   );

@@ -37,6 +37,7 @@ export default function FmsEditModal({
   ticketId,
   field,
   currentSerial,
+  addingInstallationSerial,
   visible,
   onClose,
   onSuccess,
@@ -44,6 +45,8 @@ export default function FmsEditModal({
   ticketId: string;
   field: FmsEditField | null;
   currentSerial?: string | null;
+  /** Installation with no serial yet. Posts the new-connection serial form. */
+  addingInstallationSerial?: boolean;
   visible: boolean;
   onClose: () => void;
   onSuccess?: () => void;
@@ -252,8 +255,16 @@ export default function FmsEditModal({
       onClose={() => {
         if (!loading) onClose();
       }}
-      title={TITLES[field]}
-      subtitle="Saved to Ooredoo FMS like the portal Change dialogs."
+      title={
+        field === "serial" && addingInstallationSerial
+          ? "Add serial number"
+          : TITLES[field]
+      }
+      subtitle={
+        field === "serial" && addingInstallationSerial
+          ? "Adds the ONT serial on this installation in Ooredoo FMS."
+          : "Saved to Ooredoo FMS like the portal Change dialogs."
+      }
       loading={loading || booting}
       footer={
         booting
@@ -331,7 +342,7 @@ export default function FmsEditModal({
               </div>
               <div className="flex flex-col gap-1">
                 <label className="field-label" htmlFor="fms-serial">
-                  New serial
+                  {addingInstallationSerial ? "Serial number" : "New serial"}
                 </label>
                 <input
                   id="fms-serial"

@@ -12,6 +12,7 @@ import {
   FmsAddressCard,
   FmsAddressForm,
   FmsAssignUserOption,
+  FmsInstallationSerialForm,
   FmsSimChangeForm,
   FmsSelectOption,
   FmsTicketAttachment,
@@ -1121,6 +1122,64 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * First ONT serial on an installation (new connection).
+   * FMS field portal posts the contract customer to field/assign_sim_serial.
+   * A later serial change stays on customers/sim_num_change.
+   */
+  async assignInstallationSerial(
+    ticketId: string,
+    newSerial: string,
+  ): Promise<void> {
+    const html = await this.ticketInfoHtml(ticketId);
+    const form = this.parseInstallationSerialForm(html);
+    if (!form?.ticket_id) {
+      throw new ServiceUnavailableException(
+        'FMS installation ticket has no serial form',
+      );
+    }
+    if (!form.firstname.trim() || !form.mobile.trim()) {
+      throw new ServiceUnavailableException(
+        'FMS customer name or mobile is missing, so the serial cannot be added',
+      );
+    }
+    const serial = newSerial.replace(/\s+/g, '').toUpperCase();
+    const res = await this.postCsrfForm(
+      ticketId,
+      '/field/assign_sim_serial',
+      {
+        firstname: form.firstname,
+        middlename: form.middlename,
+        lastname: form.lastname,
+        mobile: form.mobile,
+        phone_home: form.phone_home,
+        phone_work: form.phone_work,
+        email: form.email,
+        address1: form.address1,
+        address2: form.address2,
+        street: form.street,
+        company: form.company,
+        zip: form.zip,
+        storage_medium_type: form.storage_medium_type || '1',
+        storage_medium: serial,
+        contract_type: form.contract_type || 'postpaid',
+        ticket_id: form.ticket_id || ticketId,
+      },
+      Math.max(this.timeoutMs, 60_000),
+    );
+    this.invalidateTicket(ticketId, { list: true });
+    if (this.isLoginRedirect(res) || this.isLoginHtml(res.body)) {
+      throw new ServiceUnavailableException(
+        'FMS session expired during serial add',
+      );
+    }
+    if (res.status !== 302 && res.status !== 200) {
+      throw new ServiceUnavailableException(
+        `FMS serial add failed (HTTP ${res.status})`,
+      );
+    }
+  }
+
   /** Fetch an FMS-hosted attachment using the tech2 session (for mPro proxy). */
   async downloadAttachment(
     fileUrl: string,
@@ -1593,6 +1652,48 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
       });
     }
     return out;
+  }
+
+  /**
+   * The postpaid contract form on an installation ticket.
+   * Its customer fields are what field/assign_sim_serial expects.
+   */
+  parseInstallationSerialForm(
+    html: string,
+  ): FmsInstallationSerialForm | null {
+    const form = html.match(
+      /<form[^>]*id=["']RegisterValidation["'][^>]*>([\s\S]*?)<\/form>/i,
+    )?.[1];
+    if (!form || !/storage_medium/i.test(form)) return null;
+    const inputVal = (name: string) => {
+      const tag = form.match(
+        new RegExp(`<input\\b[^>]*name=["']${name}["'][^>]*>`, 'i'),
+      )?.[0];
+      return tag?.match(/value=["']([^"']*)["']/i)?.[1] ?? '';
+    };
+    const typeBlock = form.match(
+      /<select[^>]*name=["']storage_medium_type["'][^>]*>([\s\S]*?)<\/select>/i,
+    )?.[1];
+    const fiber = typeBlock?.match(
+      /<option[^>]*value=["']([^"']+)["'][^>]*>\s*Fiber\s*<\/option>/i,
+    )?.[1];
+    return {
+      firstname: inputVal('firstname'),
+      middlename: inputVal('middlename'),
+      lastname: inputVal('lastname'),
+      mobile: inputVal('mobile'),
+      phone_home: inputVal('phone_home'),
+      phone_work: inputVal('phone_work'),
+      email: inputVal('email'),
+      address1: inputVal('address1'),
+      address2: inputVal('address2'),
+      street: inputVal('street'),
+      company: inputVal('company'),
+      zip: inputVal('zip'),
+      storage_medium_type: fiber || '1',
+      contract_type: inputVal('contract_type') || 'postpaid',
+      ticket_id: inputVal('ticket_id'),
+    };
   }
 
   /** The customers/sim_num_change form on the account page. */

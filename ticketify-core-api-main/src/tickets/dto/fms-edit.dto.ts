@@ -52,7 +52,11 @@ export class FmsCategoryDto {
   comment!: string;
 }
 
-/** ONT / fiber serial change. Posted to FMS customers/sim_num_change. */
+/**
+ * ONT / fiber serial.
+ * Installation with no serial yet posts field/assign_sim_serial.
+ * Every other ticket posts customers/sim_num_change.
+ */
 export class FmsSerialDto {
   @IsString()
   @IsNotEmpty()

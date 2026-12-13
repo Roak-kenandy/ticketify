@@ -355,15 +355,30 @@ export class OoredooTicketsService {
     if (!/^[A-Z0-9][A-Z0-9:._/-]{3,63}$/.test(serial)) {
       throw new BadRequestException('Enter a valid serial number');
     }
-    const detail = await this.fms.getTicket(ticketId);
+    const detail = await this.fms.getTicket(ticketId, { fresh: true });
     if (!(await this.canView(detail, actor))) {
       throw new NotFoundException('Ticket not found');
     }
-    await this.fms.changeSimSerial(
-      ticketId,
-      serial,
-      signFmsComment(comment, actor.email),
-    );
+    // New connection: first serial goes through the installation assign form.
+    // A serial that is already on the ticket stays a SIM/serial change.
+    if (this.isInstallationTicket(detail) && !detail.serial_number?.trim()) {
+      await this.fms.assignInstallationSerial(ticketId, serial);
+      try {
+        await this.fms.addComment(ticketId, comment, actor.email);
+      } catch (error) {
+        this.logger.warn(
+          `FMS serial was added on ticket ${ticketId} but the comment was not saved: ${
+            error instanceof Error ? error.message : 'unknown error'
+          }`,
+        );
+      }
+    } else {
+      await this.fms.changeSimSerial(
+        ticketId,
+        serial,
+        signFmsComment(comment, actor.email),
+      );
+    }
     return this.getDetail(ticketId, actor);
   }
 
@@ -515,6 +530,15 @@ export class OoredooTicketsService {
       island_id: body.island_id,
     });
     return this.getDetail(ticketId, actor);
+  }
+
+  private isInstallationTicket(ticket: {
+    category?: string | null;
+    type?: string | null;
+  }) {
+    return /installation/i.test(
+      `${ticket.type ?? ''} ${ticket.category ?? ''}`,
+    );
   }
 
   private isRelocationTicket(ticket: {
