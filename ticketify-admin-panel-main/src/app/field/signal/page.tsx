@@ -3,6 +3,7 @@
 import moment from "moment";
 import { Loader2, RefreshCw, ScanLine, Search, SignalHigh } from "lucide-react";
 import React from "react";
+import { IncaToolSwitch } from "@/components/field/inca-tool-switch";
 import { ScreenHeader } from "@/components/field/shell/headers";
 import SerialScanner from "@/components/field/ui/serial-scanner";
 import { EmptyState, InlineBanner } from "@/components/field/ui/state-views";
@@ -372,8 +373,9 @@ export default function SignalCheckPage() {
 
   return (
     <>
-      <ScreenHeader title="Signal check" subtitle="Live ONT signal from INCA" />
+      <ScreenHeader title="Service Tools" subtitle="Signal check or re-provision" />
       <main className={cn(fieldContainer.narrow, "flex flex-col gap-4 p-4 pb-16")}>
+        <IncaToolSwitch current="signal" />
         <form
           className="flex flex-col gap-3 rounded-lg border border-borderlight bg-white p-4"
           onSubmit={(event) => {

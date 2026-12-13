@@ -170,6 +170,12 @@ export class DetectOntDto {
   ont_serial: string;
 }
 
+/** Standalone re-provision from the field menu. Same serial rules as Detect. */
+export class StartReprovisionDto {
+  @Matches(RAW_SERIAL, { message: SERIAL_MESSAGE })
+  ont_serial: string;
+}
+
 export class RetryProvisioningDto {
   @IsOptional()
   @IsString()

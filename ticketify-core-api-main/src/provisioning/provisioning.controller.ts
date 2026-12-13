@@ -19,6 +19,7 @@ import {
   RetryProvisioningDto,
   SignalAfterDto,
   StartProvisioningDto,
+  StartReprovisionDto,
 } from './dto/provisioning.dto';
 import { ProvisioningService } from './provisioning.service';
 import { Access } from 'src/auth/access/access';
@@ -127,6 +128,25 @@ export class ProvisioningController {
   @Get('signal')
   signalStatus(@Req() req: AuthedRequest, @Query('serial') serial = '') {
     return this.provisioning.signalStatus(req.user, serial);
+  }
+
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @UseGuards(JwtGuard)
+  @Access(FIELD)
+  @Get('re-provision')
+  reprovisionLookup(@Req() req: AuthedRequest, @Query('serial') serial = '') {
+    return this.provisioning.reprovisionLookup(req.user, serial);
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @UseGuards(JwtGuard)
+  @Access(FIELD)
+  @Post('re-provision')
+  startReprovision(
+    @Req() req: AuthedRequest,
+    @Body() body: StartReprovisionDto,
+  ) {
+    return this.provisioning.startReprovision(req.user, body.ont_serial);
   }
 
   @Throttle({ default: { limit: 20, ttl: 60000 } })

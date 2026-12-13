@@ -78,6 +78,13 @@ const IN_FLIGHT: ProvisioningStatus[] = [
   'VERIFYING',
 ];
 const SERIAL_PATTERN = /^[A-Z0-9][A-Z0-9:._/-]{3,63}$/;
+/** One in-flight re-provision per serial. Not a CRM or FMS ticket. */
+const standaloneReprovisionTicket = (serial: string) =>
+  `standalone:${serial}`;
+
+function isStandaloneTicket(ticketId: string) {
+  return ticketId.startsWith('standalone:');
+}
 
 export const STATUS_LABELS: Record<ProvisioningStatus, string> = {
   VALIDATING: 'Validating',
@@ -548,7 +555,9 @@ export class ProvisioningService implements OnModuleInit {
 
   async retry(transactionId: string, actor: Actor, dto: RetryProvisioningDto) {
     const txn = await this.findAccessible(transactionId, actor);
-    await this.assertCanAct(txn.crm_ticket_id, actor);
+    if (!isStandaloneTicket(txn.crm_ticket_id)) {
+      await this.assertCanAct(txn.crm_ticket_id, actor);
+    }
     if (txn.status !== 'FAILED') {
       throw new BadRequestException(
         'Only a failed provisioning run can be retried.',
@@ -947,22 +956,24 @@ export class ProvisioningService implements OnModuleInit {
           result: outcome.result,
         },
       });
-      const technician = await this.prisma.user.findUnique({
-        where: { id: txn.technician_user_id },
-        select: { email: true },
-      });
-      this.ticketNotes.postLater(
-        txn.crm_ticket_id,
-        this.buildProvisioningSucceededNote(
-          txn.action,
-          outcome.ont_serial ??
-            (typeof outcome.result?.ont_serial === 'string'
-              ? outcome.result.ont_serial
-              : null),
-          outcome.result,
-        ),
-        technician?.email,
-      );
+      if (!isStandaloneTicket(txn.crm_ticket_id)) {
+        const technician = await this.prisma.user.findUnique({
+          where: { id: txn.technician_user_id },
+          select: { email: true },
+        });
+        this.ticketNotes.postLater(
+          txn.crm_ticket_id,
+          this.buildProvisioningSucceededNote(
+            txn.action,
+            outcome.ont_serial ??
+              (typeof outcome.result?.ont_serial === 'string'
+                ? outcome.result.ont_serial
+                : null),
+            outcome.result,
+          ),
+          technician?.email,
+        );
+      }
       await this.syncContact(txn, input, outcome.result, recorder.step);
     } catch (error) {
       const failure =
@@ -1206,6 +1217,105 @@ export class ProvisioningService implements OnModuleInit {
       found: Boolean(subscriber),
       subscriber: subscriber ? subscriberView(subscriber) : null,
     };
+  }
+
+  /** ONT already on a terminal node, for the field Re-provision page. */
+  async reprovisionLookup(actor: Actor, rawSerial: string) {
+    const serial = this.requireSerial(rawSerial);
+    const runner = new ProvisioningRunner(
+      this.inca,
+      this.noopRecorder(),
+      this.runnerConfig(),
+    );
+    const [subscriber, device, types] = await Promise.all([
+      this.incaRead(() => this.inca.findSubscriberBySerial(serial)),
+      this.incaRead(() => this.inca.findDevice(serial)),
+      this.inca.deviceTypes().catch(() => []),
+    ]);
+    const reading = await this.incaRead(() => runner.readSignal(serial)).catch(
+      () => null,
+    );
+    const deviceType = device?.device_type
+      ? types.find((type) => type.code === device.device_type)?.label ??
+        device.device_type
+      : null;
+    await this.audit.log({
+      entity_type: 'provisioning',
+      entity_id: serial,
+      action: 'INCA_REPROVISION_LOOKUP',
+      actor_user_id: actor.id,
+      new_state: {
+        serial,
+        terminal_node_id: subscriber?.terminal_node_id ?? null,
+        device_id: device?.device_id ?? null,
+      },
+    });
+    return {
+      serial,
+      found: Boolean(subscriber && device?.device_id),
+      terminal_node_id: subscriber?.terminal_node_id ?? null,
+      package: subscriber?.package ?? null,
+      onu_serials: subscriber?.onu_serials ?? [],
+      olt: device?.olt_name ?? device?.olt_id ?? subscriber?.olt_id ?? null,
+      pon: device?.pon ?? subscriber?.pon ?? null,
+      device_type: deviceType,
+      registered: Boolean(device?.registered),
+      range: this.range(),
+      reading,
+    };
+  }
+
+  /**
+   * Re-register an ONT from the field menu, with no service request.
+   * The run is stored like any other provisioning transaction so progress can be polled.
+   */
+  async startReprovision(actor: Actor, rawSerial: string) {
+    const serial = this.requireSerial(rawSerial);
+    const input: RunInput = {
+      action: 'RE_PROVISION',
+      client_identifier: serial,
+      customer_name: 'ONT',
+      ont_serial: serial,
+      old_ont_serial: null,
+      service_area: null,
+      device_type: null,
+      package: null,
+      address: null,
+      pppoe_username: null,
+      new_ont: false,
+    };
+    let txn: ProvisioningTransaction;
+    try {
+      txn = await this.prisma.provisioningTransaction.create({
+        data: {
+          crm_ticket_id: standaloneReprovisionTicket(serial),
+          sr_number: serial,
+          action: 'RE_PROVISION',
+          technician_user_id: actor.id,
+          submitted: input,
+          ont_serial: serial,
+        },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          `A re-provision is already running for ONT ${serial}.`,
+        );
+      }
+      throw error;
+    }
+    await this.audit.log({
+      entity_type: 'provisioning',
+      entity_id: serial,
+      action: 'PROVISIONING_STARTED',
+      actor_user_id: actor.id,
+      new_state: { transaction_id: txn.id, action: 'RE_PROVISION', serial },
+    });
+    this.launch(txn.id, input, null, null);
+    return this.view(txn.id);
   }
 
   /** Live optical reading for any ONT serial, outside a ticket; no customer details. */
@@ -1543,11 +1653,27 @@ export class ProvisioningService implements OnModuleInit {
     });
   }
 
+  private requireSerial(rawSerial: string) {
+    const serial = normalizeSerial(rawSerial);
+    if (!serial || !SERIAL_PATTERN.test(serial)) {
+      throw new BadRequestException(
+        `"${rawSerial}" is not a valid ONT serial number.`,
+      );
+    }
+    return serial;
+  }
+
   private async findAccessible(transactionId: string, actor: Actor) {
     const txn = await this.prisma.provisioningTransaction.findUnique({
       where: { id: transactionId },
     });
     if (!txn) throw new NotFoundException('Provisioning run not found');
+    if (
+      isStandaloneTicket(txn.crm_ticket_id) &&
+      txn.technician_user_id === actor.id
+    ) {
+      return txn;
+    }
     if (!(await this.access.canAccess(actor, 'ticket', txn.crm_ticket_id))) {
       throw new ForbiddenException('You do not have access to this ticket');
     }

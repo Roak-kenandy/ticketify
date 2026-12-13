@@ -32,7 +32,7 @@ import { CompanySwitch } from "@/components/field/company-switch";
 const NAV_ITEMS: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: "/field", label: "Dashboard", icon: LayoutGrid },
   { href: "/field/tickets", label: "My tickets", icon: Layers },
-  { href: "/field/signal", label: "Signal check", icon: SignalHigh },
+  { href: "/field/signal", label: "Service Tools", icon: SignalHigh },
   { href: "/field/stock", label: "My stock", icon: Package },
   { href: "/field/reviews", label: "Reviews", icon: Star },
   { href: "/field/account", label: "Account", icon: UserCircle },
@@ -48,6 +48,10 @@ export const useDrawer = () => React.useContext(DrawerContext);
 function isActive(pathname: string, href: string) {
   if (href === "/field") {
     return pathname === "/field";
+  }
+  // Signal check and re-provision share the Service Tools menu item.
+  if (href === "/field/signal") {
+    return pathname.startsWith("/field/signal") || pathname.startsWith("/field/reprovision");
   }
   return pathname === href || pathname.startsWith(`${href}/`);
 }

@@ -114,7 +114,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { type: "p", text: "After you sign in on a computer, the left sidebar is grouped: Operations, Reports, Finance, Inventory, Administration, and Help. You only see a group when your role can open at least one screen in it. Help & Documentation is always there." },
       { type: "p", text: "Your name at the bottom opens Help & Documentation, Settings, the theme, and Sign out. Collapsing the sidebar keeps the icons. The map, boards, and reports do not share one list of tickets: each screen has its own job." },
       { type: "h", text: "Field app" },
-      { type: "p", text: "Technicians open Technician app, or land in the field home. The menu is Dashboard, My tickets, Signal check, My stock, Reviews, Account, Help & Documentation, and Location tracking. Medianet and Ooredoo work are switched from the field home, not from the office dashboards." },
+      { type: "p", text: "Technicians open Technician app, or land in the field home. The menu is Dashboard, My tickets, Service Tools, My stock, Reviews, Account, Help & Documentation, and Location tracking. Service Tools holds Signal check and Re-provision. The full INCA actions stay on the ticket. Medianet and Ooredoo work are switched from the field home, not from the office dashboards." },
       { type: "note", tone: "info", text: "A screen missing from the sidebar is one your role cannot open. Settings cannot add it. An administrator adds it under Roles & permissions." },
     ],
   }),
@@ -238,7 +238,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
   ], ["operations-board", "field-tickets"]),
 
   screenArticle("technician-app", "Field app", "field", "technician_app", "The phone layout for a technician's own work.", [
-    { type: "p", text: "The field app is the technician workspace. Dashboard is the home and can switch between Medianet and Ooredoo. My tickets is the work list. Signal check reads an ONT from INCA. My stock is only what a supervisor handed over, or recorded as already with you. Reviews are customer reviews of your work. Account is your profile, password, and notification choice. Location tracking is the link to mPro Location Tracker." },
+    { type: "p", text: "The field app is the technician workspace. Dashboard is the home and can switch between Medianet and Ooredoo. My tickets is the work list. Service Tools is Signal check and Re-provision: one reads an ONT level, the other re-registers an ONT already on the customer. New connection, replacement, and relocation stay on the ticket. My stock is only what a supervisor handed over, or recorded as already with you. Reviews are customer reviews of your work. Account is your profile, password, and notification choice. Location tracking is the link to mPro Location Tracker." },
     { type: "p", text: "You work a ticket that is assigned to you. A helper can add notes and photos. Closing stays with the primary technician. You cannot issue stock to yourself and you cannot see another technician's stock." },
     { type: "p", text: "How INCA works, Inventory on a ticket, and Charges and payment are the three guides for a job. Inventory is what you fitted. Charges is what the customer pays. They are different screens." },
   ], ["field-tickets", "field-ticket", "field-signal", "field-tracking"]),
@@ -303,7 +303,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         "ONT replacement swaps a faulty ONT and keeps the customer's existing service.",
         "Relocation moves the terminal node to the new address and keeps the package and PPPoE. Detect at the destination decides whether the same ONT stays or a new one is added on the new OLT.",
         "Signal check only reads the optical level. It does not register, replace, or move a service. Use it on the ticket when you need a before-and-after reading. Use the Signal check page when you only need a level and you are not changing the service.",
-        "Re-provision searches the ONT already on the customer and shows the terminal node, package, and PPPoE. Start re-registers that device in INCA, waits until Todo is clear, then shows the optical level. It does not install a new ONT.",
+        "Re-provision searches the ONT already on the customer and shows the terminal node, package, and PPPoE. Start re-registers that device in INCA, waits until Todo is clear, then shows the optical level. It does not install a new ONT. Off a ticket, open Service Tools in the field menu and choose Re-provision.",
       ] },
       { type: "h", text: "What you do" },
       { type: "steps", items: [
@@ -406,10 +406,26 @@ export const HELP_ARTICLES: HelpArticle[] = [
     related: ["field-inca", "field-ticket"],
     blocks: [
       { type: "steps", items: [
-        "Open Signal check.",
+        "Open Service Tools, then Signal check.",
         "Scan the ONT serial or type it, then run the check. It can take a little while because it asks INCA.",
       ] },
       { type: "p", text: "No reading means the OLT does not currently see that ONT. Power and fibre have to be right on site before a level can appear. Signal check does not register or replace an ONT. When the job changes the service, use INCA on the ticket. How INCA works covers which action to choose and what to leave alone." },
+    ],
+  }),
+  article({
+    slug: "field-reprovision",
+    title: "Re-provision",
+    summary: "Re-register an ONT that is already on the customer.",
+    category: "field",
+    audience: { field: true },
+    related: ["field-inca", "field-signal", "field-ticket"],
+    blocks: [
+      { type: "steps", items: [
+        "Open Service Tools, then Re-provision.",
+        "Scan the ONT serial or type it, then search. The page shows the terminal node, package, and OLT before anything is changed.",
+        "Start re-registers that device in INCA, waits until Todo is clear, then shows the optical level.",
+      ] },
+      { type: "p", text: "This is the same re-provision action as on a ticket. It does not install a new ONT and it does not replace the service. Use it when the ONT is already on the customer and needs to be re-registered. Use INCA on the ticket when the job is a new connection, a replacement, or a relocation." },
     ],
   }),
   article({
