@@ -171,6 +171,23 @@ export class AdminAPI {
     return response.data;
   }
 
+  /** Names for the CRM user and FMS user already stored on an account. */
+  static async getLinkedAccount(query: {
+    crm_user_id?: string;
+    ooredoo_user_id?: string;
+  }): Promise<{
+    crm: { id: string; label: string; email?: string | null; team_id: string | null; team_label: string | null } | null;
+    fms: { id: string; label: string; email?: string | null } | null;
+  }> {
+    const params = new URLSearchParams();
+    if (query.crm_user_id) params.set('crm_user_id', query.crm_user_id);
+    if (query.ooredoo_user_id) params.set('ooredoo_user_id', query.ooredoo_user_id);
+    const response = await axiosInterceptorInstance.get(`/admin/directory/linked?${params.toString()}`, {
+      headers: this.getAuthHeaders(),
+    });
+    return response.data;
+  }
+
   /** FMS Assign-to-User list — value is ooredoo_user_id. */
   static async getFmsUsers(): Promise<{
     items: { id: string; label: string; email?: string | null }[];

@@ -104,6 +104,13 @@ function ProfileFields({ user, onSaved }: { user: UserProfile; onSaved: () => Pr
   const [teamId, setTeamId] = React.useState("");
   const [crmUsers, setCrmUsers] = React.useState<{ id: string; label: string }[]>([]);
   const [fmsUsers, setFmsUsers] = React.useState<{ id: string; label: string }[]>([]);
+  const [linkedCrm, setLinkedCrm] = React.useState<{
+    id: string;
+    label: string;
+    team_id: string | null;
+    team_label: string | null;
+  } | null>(null);
+  const [linkedFms, setLinkedFms] = React.useState<{ id: string; label: string } | null>(null);
   const [crmLoading, setCrmLoading] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
 
@@ -122,7 +129,24 @@ function ProfileFields({ user, onSaved }: { user: UserProfile; onSaved: () => Pr
     AdminAPI.getFmsUsers()
       .then((data) => setFmsUsers(data.items ?? []))
       .catch(() => setFmsUsers([]));
-  }, []);
+    const crm = user.crm_user_id?.startsWith("ooredoo-") ? "" : user.crm_user_id ?? "";
+    const fms = user.ooredoo_user_id ?? "";
+    if (!crm && !fms) return;
+    let cancelled = false;
+    AdminAPI.getLinkedAccount({ crm_user_id: crm, ooredoo_user_id: fms })
+      .then((data) => {
+        if (cancelled) return;
+        setLinkedCrm(data.crm);
+        setLinkedFms(data.fms);
+        if (data.crm?.team_id) {
+          setTeamId((current) => current || data.crm?.team_id || "");
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user.crm_user_id, user.ooredoo_user_id]);
 
   React.useEffect(() => {
     if (!teamId) {
@@ -153,9 +177,24 @@ function ProfileFields({ user, onSaved }: { user: UserProfile; onSaved: () => Pr
     phone.trim() !== (user.phone ?? "") ||
     crmId.trim() !== savedCrm ||
     fmsId.trim() !== (user.ooredoo_user_id ?? "");
-  const fmsOptions = fmsId && !fmsUsers.some((item) => item.id === fmsId)
-    ? [{ id: fmsId, label: `Current FMS user (${fmsId})` }, ...fmsUsers]
-    : fmsUsers;
+  const teamOptions =
+    teamId && linkedCrm?.team_label && !teams.some((item) => item.id === teamId)
+      ? [{ id: teamId, label: linkedCrm.team_label }, ...teams]
+      : teams;
+  const crmOptions =
+    linkedCrm && !crmUsers.some((item) => item.id === linkedCrm.id)
+      ? [{ id: linkedCrm.id, label: linkedCrm.label }, ...crmUsers]
+      : crmUsers;
+  const knownFms =
+    linkedFms && linkedFms.id === fmsId
+      ? linkedFms
+      : fmsId
+        ? { id: fmsId, label: `FMS user ${fmsId}` }
+        : null;
+  const fmsOptions =
+    knownFms && !fmsUsers.some((item) => item.id === knownFms.id)
+      ? [knownFms, ...fmsUsers]
+      : fmsUsers;
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -214,30 +253,34 @@ function ProfileFields({ user, onSaved }: { user: UserProfile; onSaved: () => Pr
         <Label htmlFor="profile-crm-team">CRM team</Label>
         <Select value={teamId || undefined} onValueChange={setTeamId}>
           <SelectTrigger id="profile-crm-team">
-            <SelectValue placeholder={savedCrm ? "Change the linked CRM user" : "Add a CRM user"} />
+            <SelectValue placeholder={savedCrm ? "Loading the linked team…" : "Add a CRM user"} />
           </SelectTrigger>
           <SelectContent>
-            {teams.map((team) => (
+            {teamOptions.map((team) => (
               <SelectItem key={team.id} value={team.id}>
                 {team.label}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        {savedCrm ? <p className="text-xs text-muted-foreground">Linked CRM user {savedCrm}</p> : null}
+        {linkedCrm ? (
+          <p className="text-xs text-muted-foreground">Linked CRM user {linkedCrm.label}</p>
+        ) : savedCrm ? (
+          <p className="text-xs text-muted-foreground">Linked CRM user {savedCrm}</p>
+        ) : null}
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="profile-crm">CRM user</Label>
         <Select
-          value={crmUsers.some((item) => item.id === crmId) ? crmId : undefined}
+          value={crmOptions.some((item) => item.id === crmId) ? crmId : undefined}
           onValueChange={setCrmId}
-          disabled={!teamId || crmLoading || crmUsers.length === 0}
+          disabled={crmOptions.length === 0 || (crmLoading && crmOptions.length === 0)}
         >
           <SelectTrigger id="profile-crm">
-            <SelectValue placeholder={!teamId ? "Choose a team first" : crmLoading ? "Loading…" : "Choose CRM user"} />
+            <SelectValue placeholder={crmLoading && crmOptions.length === 0 ? "Loading…" : "Choose CRM user"} />
           </SelectTrigger>
           <SelectContent>
-            {crmUsers.map((item) => (
+            {crmOptions.map((item) => (
               <SelectItem key={item.id} value={item.id}>
                 {item.label}
               </SelectItem>
@@ -255,7 +298,7 @@ function ProfileFields({ user, onSaved }: { user: UserProfile; onSaved: () => Pr
             <SelectItem value="none">Not linked</SelectItem>
             {fmsOptions.map((item) => (
               <SelectItem key={item.id} value={item.id}>
-                {item.label} ({item.id})
+                {item.label.includes(item.id) ? item.label : `${item.label} (${item.id})`}
               </SelectItem>
             ))}
           </SelectContent>

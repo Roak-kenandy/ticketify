@@ -1474,18 +1474,21 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
     )?.[0];
     if (!modal) return [];
     const out: FmsAssignUserOption[] = [];
+    const seen = new Set<string>();
     const optionRe =
-      /<option\s+value=["'](\d+)["'][^>]*>[\s\S]*?data-cfemail=["']([a-f0-9]+)["'][\s\S]*?<\/option>/gi;
+      /<option\s+value=["'](\d+)["'][^>]*>([\s\S]*?)<\/option>/gi;
     let m: RegExpExecArray | null;
     while ((m = optionRe.exec(modal))) {
-      out.push({ id: m[1], email: this.decodeCfEmail(m[2]) });
-    }
-    if (out.length) return out;
-    const plainRe =
-      /<option\s+value=["'](\d+)["'][^>]*>\s*([^<]+)\s*<\/option>/gi;
-    while ((m = plainRe.exec(modal))) {
-      const email = m[2].trim();
-      if (email.includes('@')) out.push({ id: m[1], email });
+      const id = m[1];
+      if (seen.has(id)) continue;
+      const inner = m[2];
+      const cf = inner.match(/data-cfemail=["']([a-f0-9]+)["']/i);
+      const email = (cf ? this.decodeCfEmail(cf[1]) : this.stripHtml(inner))
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!email.includes('@')) continue;
+      seen.add(id);
+      out.push({ id, email });
     }
     return out;
   }

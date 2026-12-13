@@ -65,11 +65,11 @@ export class UserController {
     return this.userService.updatePreferences(req.user.id, body);
   }
 
-  /** Field technician chooses Medianet or Ooredoo tickets. Remembered on the account. */
+  /** Field app chooses Medianet or Ooredoo tickets. Remembered on the account. */
   @Access(FIELD)
   @Patch('me/company')
   setWorkingCompany(
-    @Req() req: { user: { id: string; access?: { field_technician?: boolean } } },
+    @Req() req: { user: { id: string } },
     @Body() body: WorkingCompanyDto,
   ) {
     return this.userService.setWorkingCompany(req.user, body.source);

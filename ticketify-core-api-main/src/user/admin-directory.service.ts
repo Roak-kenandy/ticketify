@@ -12,6 +12,11 @@ export type DirectoryOption = {
   email?: string | null;
 };
 
+export type LinkedCrmUser = DirectoryOption & {
+  team_id: string | null;
+  team_label: string | null;
+};
+
 /** CRM / FMS staff directories for admin user create dropdowns. */
 @Injectable()
 export class AdminDirectoryService {
@@ -76,6 +81,56 @@ export class AdminDirectoryService {
     }
     items.sort((a, b) => a.label.localeCompare(b.label));
     return { items };
+  }
+
+  /** The CRM person and FMS person already stored on an account, with names. */
+  async linkedAccount(
+    crmUserId?: string,
+    fmsUserId?: string,
+  ): Promise<{ crm: LinkedCrmUser | null; fms: DirectoryOption | null }> {
+    const crmId = crmUserId?.trim() ?? '';
+    const fmsId = fmsUserId?.trim() ?? '';
+    const [crm, fms] = await Promise.all([
+      crmId && !crmId.startsWith('ooredoo-') ? this.crmAccount(crmId) : null,
+      fmsId ? this.fmsAccount(fmsId) : null,
+    ]);
+    return { crm, fms };
+  }
+
+  private async crmAccount(id: string): Promise<LinkedCrmUser | null> {
+    if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) return null;
+    const res = await this.crm.request<{
+      id?: string;
+      first_name?: string;
+      last_name?: string;
+      email_address?: string;
+      teams?: { id?: string; name?: string }[];
+    }>('GET', `/users/${encodeURIComponent(id)}`);
+    if (!res.ok || !res.data?.id) return null;
+    const name = [res.data.first_name, res.data.last_name]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    const team = res.data.teams?.find((item) => item?.id);
+    return {
+      id: String(res.data.id),
+      label: name || res.data.email_address || String(res.data.id),
+      email: res.data.email_address ?? null,
+      team_id: team?.id ? String(team.id) : null,
+      team_label: team?.name?.trim() || null,
+    };
+  }
+
+  private async fmsAccount(id: string): Promise<DirectoryOption | null> {
+    if (!/^\d{1,12}$/.test(id)) return null;
+    try {
+      const { items } = await this.fmsUsers();
+      const found = items.find((item) => item.id === id);
+      if (found) return found;
+    } catch {
+      // The Assign-to-User list can miss someone who is already linked.
+    }
+    return { id, label: `FMS user ${id}`, email: null };
   }
 
   async fmsUsers(): Promise<{ items: DirectoryOption[] }> {

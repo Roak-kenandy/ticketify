@@ -7,7 +7,6 @@ import { apiPatch } from "@/lib/field/api";
 import { canWorkBothCompanies } from "@/lib/field/app";
 import { cn } from "@/lib/field/cn";
 import { showError } from "@/lib/field/notify";
-import { readAccess } from "@/lib/permissions";
 import { useSession } from "@/lib/field/session";
 
 const COMPANIES = [
@@ -15,17 +14,17 @@ const COMPANIES = [
   { id: "OOREDOO", label: "Ooredoo" },
 ] as const;
 
-/** Switches which company's tickets this technician is working. Hidden for one-company accounts. */
+/** Medianet / Ooredoo switch. Shown when this account has both a CRM user and an FMS user. */
 export function CompanySwitch({ tone = "light" }: { tone?: "light" | "on-primary" }) {
   const router = useRouter();
   const { token, user, updateUser } = useSession();
   const [busy, setBusy] = React.useState(false);
   const [ready, setReady] = React.useState(false);
-  const technician = Boolean(readAccess()?.field_technician) && canWorkBothCompanies(user);
+  const both = canWorkBothCompanies(user);
 
   React.useEffect(() => {
-    setReady(technician);
-  }, [technician]);
+    setReady(both);
+  }, [both]);
 
   if (!ready) return null;
 

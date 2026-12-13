@@ -24,4 +24,12 @@ export class AdminDirectoryController {
   fmsUsers() {
     return this.directory.fmsUsers();
   }
+
+  @Get('linked')
+  linked(
+    @Query('crm_user_id') crmUserId?: string,
+    @Query('ooredoo_user_id') fmsUserId?: string,
+  ) {
+    return this.directory.linkedAccount(crmUserId, fmsUserId);
+  }
 }

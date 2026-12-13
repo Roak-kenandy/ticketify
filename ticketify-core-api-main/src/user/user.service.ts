@@ -228,16 +228,14 @@ export class UserService {
   }
 
   /**
-   * Field technician switches the company whose tickets they are working.
+   * Someone who can open the field app switches the company whose tickets they
+   * are working. Both a CRM user and an FMS user must already be linked.
    * Stock and tracking stay on this same account.
    */
   async setWorkingCompany(
-    actor: { id: string; access?: { field_technician?: boolean } },
+    actor: { id: string },
     source: 'MEDIANET' | 'OOREDOO',
   ) {
-    if (!actor.access?.field_technician) {
-      throw new ForbiddenException('Only field technicians switch company.');
-    }
     const user = await this.prisma.user.findUnique({
       where: { id: actor.id },
       select: { id: true, crm_user_id: true, ooredoo_user_id: true, source: true },
