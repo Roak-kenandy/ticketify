@@ -250,6 +250,11 @@ export interface IncaClient {
    * moved it); a no-op when the record already names that OLT.
    */
   moveDevice(serial: string, oltId: string): Promise<{ changed: boolean }>;
+  /**
+   * Asks INCA to re-register an optical device that is already on a terminal node.
+   * INCA schedules the work; the caller waits for Todo, then reads optical info.
+   */
+  reRegister(deviceId: string): Promise<{ scheduled: boolean }>;
   listTodo(terminalNodeId: string): Promise<IncaTodo[]>;
   getOpticalInfo(serial: string): Promise<IncaOpticalInfo | null>;
   /** Hourly upload and download between two local timestamps (`YYYY-MM-DDTHH:mm:ss`). */

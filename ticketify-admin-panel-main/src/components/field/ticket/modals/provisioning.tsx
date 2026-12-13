@@ -17,6 +17,7 @@ import {
   Loader2,
   Navigation,
   PlusCircle,
+  RefreshCw,
   Radio,
   ScanLine,
   Search,
@@ -133,6 +134,10 @@ const ACTION_META: Record<ProvisioningAction, { icon: LucideIcon; hint: string }
     icon: Activity,
     hint: "Read the ONT optical level before and after your fix.",
   },
+  RE_PROVISION: {
+    icon: RefreshCw,
+    hint: "Search the ONT already on the customer. Start re-registers it in INCA, waits until Todo is clear, then reads the optical level.",
+  },
 };
 
 export default function ProvisioningModal({
@@ -221,7 +226,10 @@ export default function ProvisioningModal({
     setForm({
       ...emptyForm(),
       serial: next === "SIGNAL_CHECK" ? (sub?.onu_serials[0] ?? "") : "",
-      oldSerial: next === "ONT_REPLACEMENT" || relocating ? (sub?.onu_serials[0] ?? "") : "",
+      oldSerial:
+        next === "ONT_REPLACEMENT" || relocating || next === "RE_PROVISION"
+          ? (sub?.onu_serials[0] ?? "")
+          : "",
       serviceArea: ctx.suggested.service_area,
       package: next === "NEW_CONNECTION" ? null : (sub?.package ?? null),
       pppoeUsername: ctx.suggested.pppoe_username ?? "",
@@ -306,7 +314,12 @@ export default function ProvisioningModal({
         `/provisioning/tickets/${ticketId}/start`,
         {
           action,
-          ont_serial: needsOnt ? normalizeSerial(form.serial) || undefined : undefined,
+          ont_serial:
+            action === "RE_PROVISION"
+              ? normalizeSerial(form.oldSerial) || undefined
+              : needsOnt
+                ? normalizeSerial(form.serial) || undefined
+                : undefined,
           old_ont_serial:
             action === "ONT_REPLACEMENT" || action === "RELOCATION"
               ? normalizeSerial(form.oldSerial) || undefined
@@ -538,7 +551,7 @@ function confirmsOlt(action: ProvisioningAction, form: Form, detection: OntDetec
 }
 
 function needsDetection(action: ProvisioningAction) {
-  return action !== "SIGNAL_CHECK";
+  return action !== "SIGNAL_CHECK" && action !== "RE_PROVISION";
 }
 
 /** Relocation without a new ONT detects the customer's current ONT at the destination. */
@@ -581,6 +594,18 @@ function validate(action: ProvisioningAction, form: Form, ctx: ProvisioningConte
   }
   if (action === "RELOCATION" && form.newOnt && !form.nodeId) {
     errors.nodeId = "Search and choose the customer";
+  }
+  if (action === "RE_PROVISION") {
+    const current = normalizeSerial(form.oldSerial);
+    if (!current) {
+      errors.oldSerial = "Enter the serial of the customer's current ONT";
+    } else if (!isValidSerial(current)) {
+      errors.oldSerial = "Not a valid serial number";
+    } else {
+      const lookup = form.oldLookup?.serial === current ? form.oldLookup : null;
+      if (!lookup) errors.oldSerial = "Checking INCA for this ONT…";
+      else if (!lookup.found) errors.oldSerial = "This ONT is not attached to any Terminal Node in INCA";
+    }
   }
   if ((action === "ONT_REPLACEMENT" || action === "RELOCATION") && !(action === "RELOCATION" && form.newOnt)) {
     const current = normalizeSerial(form.oldSerial);
@@ -1059,8 +1084,11 @@ function FormView({
   const areaChoices = ctx.options.service_areas.map((option) => ({ value: option.label, label: option.label }));
   const replacing = action === "ONT_REPLACEMENT";
   const relocating = action === "RELOCATION";
+  const reprovisioning = action === "RE_PROVISION";
   const looked =
-    (replacing || relocating) && form.oldLookup && canonicalSerial(form.oldLookup.serial) === canonicalSerial(form.oldSerial)
+    (replacing || relocating || reprovisioning) &&
+    form.oldLookup &&
+    canonicalSerial(form.oldLookup.serial) === canonicalSerial(form.oldSerial)
       ? form.oldLookup
       : null;
   const sub = looked?.subscriber ?? ctx.subscriber;
@@ -1097,7 +1125,7 @@ function FormView({
           </div>
         ) : null}
       </SheetCard>
-      {action !== "NEW_CONNECTION" && !sub && !((replacing || relocating) && currentOntRequired(ctx)) ? (
+      {action !== "NEW_CONNECTION" && !sub && !reprovisioning && !((replacing || relocating) && currentOntRequired(ctx)) ? (
         <InlineBanner
           tone="warning"
           message="No existing INCA subscriber was found for this customer. INCA will reject the request."
@@ -1114,17 +1142,19 @@ function FormView({
         />
       ) : null}
 
-      {replacing || (relocating && !form.newOnt) ? (
+      {replacing || (relocating && !form.newOnt) || reprovisioning ? (
         <CurrentOntSection
           step={nextStep()}
           ticketId={ticketId}
           form={form}
           errors={errors}
-          required={currentOntRequired(ctx)}
+          required={reprovisioning || currentOntRequired(ctx)}
           subtitle={
-            relocating
-              ? "The customer's ONT today. It finds their Terminal Node in INCA."
-              : "The ONT you are taking off. It is revoked from the customer's Terminal Node."
+            reprovisioning
+              ? "The ONT already on the customer. Start re-registers this device in INCA."
+              : relocating
+                ? "The customer's ONT today. It finds their Terminal Node in INCA."
+                : "The ONT you are taking off. It is revoked from the customer's Terminal Node."
           }
           onChange={onChange}
         />
@@ -1146,6 +1176,7 @@ function FormView({
         </FormSection>
       ) : null}
 
+      {!reprovisioning ? (
       <FormSection
         step={nextStep()}
         title={replacing ? "New ONT" : "ONT"}
@@ -1239,6 +1270,7 @@ function FormView({
         </Field>
       ) : null}
       </FormSection>
+      ) : null}
 
       {action === "NEW_CONNECTION" ? (
         <TerminalNodeSection
@@ -1317,7 +1349,9 @@ function FormView({
             ? `${pendingCount} item${pendingCount === 1 ? "" : "s"} left before you can provision`
             : action === "SIGNAL_CHECK"
               ? "Ready to read the signal"
-              : "Ready to provision"}
+              : action === "RE_PROVISION"
+                ? "Ready to re-provision"
+                : "Ready to provision"}
         </span>
       </div>
     </SheetBody>
@@ -2045,7 +2079,12 @@ function RunView({
   const [readingAfter, setReadingAfter] = React.useState(false);
   const [serviceConfirmed, setServiceConfirmed] = React.useState(false);
 
-  const stages: ProvisioningStatus[] = run.action === "SIGNAL_CHECK" ? ["VALIDATING", "VERIFYING"] : PIPELINE;
+  const stages: ProvisioningStatus[] =
+    run.action === "SIGNAL_CHECK"
+      ? ["VALIDATING", "VERIFYING"]
+      : run.action === "RE_PROVISION"
+        ? ["VALIDATING", "APPLYING_CONFIG", "WAITING_TODO", "VERIFYING"]
+        : PIPELINE;
   const attemptSteps = run.steps.filter((step) => step.attempt === run.attempts);
   const pointer =
     run.status === "SUCCEEDED"

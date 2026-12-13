@@ -37,6 +37,7 @@ export class UnconfiguredIncaClient implements IncaClient {
   markConnected = () => this.fail();
   updateLocation = () => this.fail();
   moveDevice = () => this.fail();
+  reRegister = () => this.fail();
   listTodo = () => this.fail();
   getOpticalInfo = () => this.fail();
   terminalNodeBandwidth = () => this.fail();

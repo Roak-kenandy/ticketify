@@ -641,6 +641,27 @@ export class LiveIncaClient implements IncaClient {
     return { address, location, changed: true, notes };
   }
 
+  /**
+   * INCA optical-device re-register. The filter matches the screen INCA itself uses.
+   * A scheduled response means the Todo list will carry the work.
+   */
+  async reRegister(deviceId: string): Promise<{ scheduled: boolean }> {
+    if (!isIncaId(deviceId)) {
+      throw new IncaRejectedError('This ONT has no INCA device id');
+    }
+    const body = await this.transport.get<{
+      response?: boolean;
+      scheduled?: boolean;
+    }>(`/fttx/optical-devices/${deviceId}/re-register`, {
+      limit: 100,
+      order: 'startDate DESC',
+    });
+    if (body?.response !== true && body?.scheduled !== true) {
+      throw new IncaRejectedError('INCA did not schedule the re-provision');
+    }
+    return { scheduled: body.scheduled === true };
+  }
+
   /** INCA's optical device edit, OLT only. The device admin password is never sent. */
   async moveDevice(serial: string, oltId: string) {
     if (!isIncaId(oltId))

@@ -21,6 +21,7 @@ const ALL_ACTIONS: ProvisioningAction[] = [
   'ONT_REPLACEMENT',
   'RELOCATION',
   'SIGNAL_CHECK',
+  'RE_PROVISION',
 ];
 
 const RECOMMENDED_BY_CATEGORY: Record<
@@ -94,4 +95,5 @@ export const ACTION_LABELS: Record<ProvisioningAction, string> = {
   ONT_REPLACEMENT: 'ONT replacement',
   RELOCATION: 'Relocation',
   SIGNAL_CHECK: 'Signal check',
+  RE_PROVISION: 'Re-provision',
 };

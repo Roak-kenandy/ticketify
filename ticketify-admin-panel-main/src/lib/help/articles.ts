@@ -293,16 +293,17 @@ export const HELP_ARTICLES: HelpArticle[] = [
     summary: "What INCA does on a ticket, the action to choose, and what to leave alone.",
     category: "field",
     audience: { field: true },
-    updated: "10 December 2026",
+    updated: "13 December 2026",
     related: ["field-ticket", "field-inventory", "field-signal"],
     blocks: [
       { type: "p", text: "INCA is the network system. mPro does not change a customer's service by itself. You start that from INCA on the ticket assigned to you, while the ticket is in progress. The sheet only lists actions this ticket allows. Recommended for this ticket is the one that matches the job. Use that one." },
-      { type: "h", text: "The four actions" },
+      { type: "h", text: "The actions" },
       { type: "list", items: [
         "New connection registers the ONT, creates the terminal node, attaches it, sets the package, and reads the optical level.",
         "ONT replacement swaps a faulty ONT and keeps the customer's existing service.",
         "Relocation moves the terminal node to the new address and keeps the package and PPPoE. Detect at the destination decides whether the same ONT stays or a new one is added on the new OLT.",
         "Signal check only reads the optical level. It does not register, replace, or move a service. Use it on the ticket when you need a before-and-after reading. Use the Signal check page when you only need a level and you are not changing the service.",
+        "Re-provision searches the ONT already on the customer and shows the terminal node, package, and PPPoE. Start re-registers that device in INCA, waits until Todo is clear, then shows the optical level. It does not install a new ONT.",
       ] },
       { type: "h", text: "What you do" },
       { type: "steps", items: [
@@ -632,7 +633,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
   screenArticle("provisioning-log", "Provisioning log", "provisioning", "provisioning_log", "The office record of INCA runs started from a ticket.", [
     { type: "p", text: "A technician starts provisioning from INCA on an in-progress ticket. This screen is the office record: the ticket, the action, the technician, each stage, and the result. Passwords are never stored." },
     { type: "list", items: [
-      "The ticket only offers actions its policy allows. The four kinds are New connection, ONT replacement, Relocation, and Signal check.",
+      "The ticket only offers actions its policy allows. The kinds are New connection, ONT replacement, Relocation, Signal check, and Re-provision.",
       "A new connection registers the ONT, creates the terminal node when it is missing, attaches the ONU, assigns the package, sets Connected, and reads optical info.",
       "A replacement swaps the ONT and keeps the service. A relocation moves the terminal node and keeps the package and PPPoE. Signal check reads the level.",
       "Stages you will see include validating, registering the ONT, applying the terminal node and package, waiting for an INCA todo, verifying optical info, then succeeded or failed.",

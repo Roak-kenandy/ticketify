@@ -1019,7 +1019,7 @@ export class ProvisioningService implements OnModuleInit {
     result: Record<string, unknown>,
     step: (message: string) => Promise<void>,
   ) {
-    if (input.action === 'SIGNAL_CHECK') return;
+    if (input.action === 'SIGNAL_CHECK' || input.action === 'RE_PROVISION') return;
     try {
       const snapshot = await this.snapshots.get(txn.crm_ticket_id);
       // FMS tickets have no CRM contact — skip Medianet CRM writes.
@@ -1427,6 +1427,9 @@ export class ProvisioningService implements OnModuleInit {
         }
         break;
       case 'SIGNAL_CHECK':
+        break;
+      case 'RE_PROVISION':
+        need(input.ont_serial, 'ONT serial');
         break;
     }
     if (missing.length) {

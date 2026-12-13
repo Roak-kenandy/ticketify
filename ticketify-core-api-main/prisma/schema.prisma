@@ -625,6 +625,7 @@ enum ProvisioningAction {
   ONT_REPLACEMENT
   RELOCATION
   SIGNAL_CHECK
+  RE_PROVISION
 }
 
 enum ProvisioningStatus {

@@ -163,6 +163,8 @@ export class ProvisioningRunner {
           return await this.relocation(input, baseline, pppoePassword);
         case 'SIGNAL_CHECK':
           return await this.signalCheck(input);
+        case 'RE_PROVISION':
+          return await this.reProvision(input);
       }
     } catch (error) {
       if (error instanceof StageFailure) throw error;
@@ -900,6 +902,54 @@ export class ProvisioningRunner {
     }
     await this.inca.addOnu(nodeId, serial);
     await this.recorder.step(`ONU ${serial} added to Terminal Node ${nodeId}`);
+  }
+
+  /**
+   * The ONT is already on a terminal node. INCA re-registers that optical device,
+   * the run waits until Todo is clear, then reads the optical level.
+   */
+  private async reProvision(input: RunInput): Promise<RunOutcome> {
+    await this.enter('VALIDATING');
+    if (!input.ont_serial) {
+      this.fail('Scan or enter the ONT serial.');
+    }
+    const serial = input.ont_serial;
+    const subscriber = await this.inca.findSubscriberBySerial(serial);
+    if (!subscriber) {
+      this.fail(
+        `ONT ${serial} is not attached to any Terminal Node in INCA. Check the serial.`,
+      );
+    }
+    const device = await this.inca.findDevice(serial);
+    if (!device?.device_id) {
+      this.fail(`ONT ${serial} has no optical device in INCA.`);
+    }
+    await this.recorder.step(
+      `ONT ${serial} on Terminal Node ${subscriber.terminal_node_id}`,
+    );
+
+    await this.enter('APPLYING_CONFIG');
+    const scheduled = await this.inca.reRegister(device.device_id);
+    await this.recorder.step(
+      scheduled.scheduled
+        ? `Re-provision scheduled for ONT ${serial}`
+        : `Re-provision accepted for ONT ${serial}`,
+    );
+
+    await this.waitForTodo(subscriber.terminal_node_id, false, serial);
+    await this.enter('VERIFYING');
+    const optical = await this.waitForOptical(serial);
+    const live = await this.mustGetSubscriber(subscriber.terminal_node_id);
+    await this.recorder.step(
+      `Optical info ONT Rx ${optical.rx_dbm} dBm`,
+      { rx_dbm: optical.rx_dbm, details: optical.details ?? [] },
+    );
+    return {
+      result: this.summary(live, serial, optical, {}),
+      ont_serial: serial,
+      old_ont_serial: null,
+      installs_ont: false,
+    };
   }
 
   private async signalCheck(input: RunInput): Promise<RunOutcome> {

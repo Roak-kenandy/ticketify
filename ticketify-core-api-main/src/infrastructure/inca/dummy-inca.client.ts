@@ -395,6 +395,20 @@ export class DummyIncaClient implements IncaClient {
     return { address, location, changed, notes: [] };
   }
 
+  async reRegister(deviceId: string) {
+    await this.call();
+    const device = [...this.devices.values()].find(
+      (item) => item.device_id === deviceId,
+    );
+    if (!device?.terminal_node_id) {
+      throw new IncaRejectedError(
+        'This ONT is not registered as an optical device in INCA',
+      );
+    }
+    this.queueTodo(device.terminal_node_id, 'WAN_CONFIGURATION', device.serial);
+    return { scheduled: true };
+  }
+
   async moveDevice(serial: string, oltId: string) {
     await this.call();
     const device = this.devices.get(serial);
@@ -492,6 +506,7 @@ export class DummyIncaClient implements IncaClient {
       olt_id: `OLT-${(h % 6) + 1}`,
       pon: `0/${h % 4}/${h % 16}`,
       terminal_node_id: terminalNodeId,
+      device_id: String(10000 + (h % 50000)),
     };
     const sub: IncaSubscriber = {
       terminal_node_id: terminalNodeId,

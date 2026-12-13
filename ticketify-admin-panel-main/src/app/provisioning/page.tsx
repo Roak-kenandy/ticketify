@@ -250,6 +250,7 @@ export default function ProvisioningLogPage() {
               <SelectItem value="ONT_REPLACEMENT">ONT replacement</SelectItem>
               <SelectItem value="RELOCATION">Relocation</SelectItem>
               <SelectItem value="SIGNAL_CHECK">Signal check</SelectItem>
+              <SelectItem value="RE_PROVISION">Re-provision</SelectItem>
             </SelectContent>
           </Select>
         </FilterField>

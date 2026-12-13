@@ -25,6 +25,22 @@ function fakeTransport(responses: Record<string, unknown>) {
 }
 
 describe('LiveIncaClient', () => {
+  it('re-registers an optical device with the INCA filter', async () => {
+    const { transport, get } = fakeTransport({
+      '/fttx/optical-devices/71624/re-register': {
+        response: true,
+        scheduled: true,
+      },
+    });
+    await expect(new LiveIncaClient(transport).reRegister('71624')).resolves.toEqual({
+      scheduled: true,
+    });
+    expect(get).toHaveBeenCalledWith('/fttx/optical-devices/71624/re-register', {
+      limit: 100,
+      order: 'startDate DESC',
+    });
+  });
+
   it('posts exactly the INCA registration body', async () => {
     const { transport, post } = fakeTransport({});
     const device = await new LiveIncaClient(transport).registerOnt({

@@ -956,6 +956,36 @@ describe('ProvisioningRunner', () => {
     });
   });
 
+  it('re-provisions an existing ONT, waits for Todo, then reads optical info', async () => {
+    const { rec, state } = recorder();
+    const seeded = await inca.findSubscriber('contact-5', 'existing_service');
+    const serial = seeded!.onu_serials[0];
+    const outcome = await new ProvisioningRunner(inca, rec, config).run(
+      input({
+        action: 'RE_PROVISION',
+        client_identifier: 'contact-5',
+        ont_serial: serial,
+      }),
+      null,
+      null,
+    );
+    expect(outcome.installs_ont).toBe(false);
+    expect(outcome.ont_serial).toBe(serial);
+    expect(outcome.result.terminal_node_id).toBe(seeded!.terminal_node_id);
+    expect(outcome.result.optical).toEqual(
+      expect.objectContaining({ rx_dbm: expect.any(Number) }),
+    );
+    expect(state.stages).toEqual([
+      'VALIDATING',
+      'APPLYING_CONFIG',
+      'WAITING_TODO',
+      'VERIFYING',
+    ]);
+    expect(state.steps.some((step) => step.includes('Re-provision scheduled'))).toBe(
+      true,
+    );
+  });
+
   it('records a signal check with a range verdict', async () => {
     const { rec } = recorder();
     const outcome = await new ProvisioningRunner(inca, rec, config).run(
@@ -1038,6 +1068,7 @@ describe('provisioning policy', () => {
       'NEW_CONNECTION',
       'RELOCATION',
       'SIGNAL_CHECK',
+      'RE_PROVISION',
     ]);
     expect(fault.recommended).toEqual(['ONT_REPLACEMENT']);
     expect(fault.required_action).toBeNull();
@@ -1051,19 +1082,21 @@ describe('provisioning policy', () => {
       'NEW_CONNECTION',
       'ONT_REPLACEMENT',
       'SIGNAL_CHECK',
+      'RE_PROVISION',
     ]);
     expect(relocation.required_action).toBeNull();
     expect(relocation.signal_required).toBe(false);
   });
 
-  it('offers all four actions with the SR-type ones first', () => {
+  it('offers every action with the SR-type ones first', () => {
     expect(provisioningPolicy('new_connections', '').actions).toEqual([
       'NEW_CONNECTION',
       'SIGNAL_CHECK',
       'ONT_REPLACEMENT',
       'RELOCATION',
+      'RE_PROVISION',
     ]);
-    expect(provisioningPolicy(null, '').actions).toHaveLength(4);
+    expect(provisioningPolicy(null, '').actions).toHaveLength(5);
   });
 
   it('classifies optical readings against the configured range', () => {

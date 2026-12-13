@@ -88,7 +88,8 @@ export type ProvisioningAction =
   | 'NEW_CONNECTION'
   | 'ONT_REPLACEMENT'
   | 'RELOCATION'
-  | 'SIGNAL_CHECK';
+  | 'SIGNAL_CHECK'
+  | 'RE_PROVISION';
 
 export type ProvisioningStatus =
   | 'VALIDATING'
