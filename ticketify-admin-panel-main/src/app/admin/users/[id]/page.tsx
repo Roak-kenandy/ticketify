@@ -264,14 +264,15 @@ function ProfileFields({ user, onSaved }: { user: UserProfile; onSaved: () => Pr
           Link both a CRM user and an FMS user when this technician works Medianet and Ooredoo.
         </p>
       </div>
-      {dirty && (
-        <div className="flex justify-end sm:col-span-2">
-          <Button type="submit" disabled={saving}>
-            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            Save profile
-          </Button>
-        </div>
-      )}
+      <div className="flex items-center justify-end gap-3 sm:col-span-2">
+        {!dirty ? (
+          <p className="text-xs text-muted-foreground">Change a field, then save.</p>
+        ) : null}
+        <Button type="submit" disabled={saving || !dirty}>
+          {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+          Save profile
+        </Button>
+      </div>
     </form>
   );
 }
