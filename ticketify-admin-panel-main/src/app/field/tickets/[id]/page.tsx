@@ -43,6 +43,7 @@ import { ToneBadge } from "@/components/field/ui/badge";
 import { PrimaryButton } from "@/components/field/ui/button";
 import { EmptyState, ErrorState, InlineBanner, Skeleton } from "@/components/field/ui/state-views";
 import { apiGet, apiPut } from "@/lib/field/api";
+import { formatCrmAddress, primaryCrmAddress } from "@/lib/field/address";
 import { dialable, ticketSystem } from "@/lib/field/app";
 import { cn } from "@/lib/field/cn";
 import colors from "@/lib/field/colors";
@@ -434,13 +435,7 @@ export default function TicketDetailsPage() {
   const stageTone: Tone | null = view?.stage?.name
     ? { label: view.stage.name, color: colors.white, bg: view.stage.colour || colors.primary }
     : null;
-  const address = [
-    data?.contact?.addresses?.[0]?.address_line_1,
-    data?.contact?.addresses?.[0]?.address_line_2,
-    data?.contact?.addresses?.[0]?.town_city,
-  ]
-    .filter(Boolean)
-    .join(", ");
+  const address = formatCrmAddress(primaryCrmAddress(data?.contact?.addresses));
 
   const firstLoad = loading && !data;
 

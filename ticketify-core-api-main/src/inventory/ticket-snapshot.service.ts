@@ -30,6 +30,7 @@ export type TicketSnapshot = {
 };
 
 type CrmAddress = {
+  name?: string;
   address_line_1?: string;
   address_line_2?: string;
   town_city?: string;
@@ -115,7 +116,13 @@ export class TicketSnapshotService {
         address?.state_province_county?.trim() ||
         null,
       address:
-        [address?.address_line_1, address?.address_line_2, address?.town_city]
+        [
+          address?.name,
+          address?.address_line_1,
+          address?.address_line_2,
+          address?.town_city,
+          address?.state_province_county,
+        ]
           .map((part) => part?.trim())
           .filter(Boolean)
           .join(', ') || null,

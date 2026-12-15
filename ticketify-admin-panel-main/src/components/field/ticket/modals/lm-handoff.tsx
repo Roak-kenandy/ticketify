@@ -8,6 +8,7 @@ import FormModal from "@/components/field/ui/form-modal";
 import { EmptyState, ErrorState, Skeleton } from "@/components/field/ui/state-views";
 import { SwitchRow } from "@/components/field/ui/switch";
 import { apiGet, apiPost } from "@/lib/field/api";
+import { formatCrmAddress } from "@/lib/field/address";
 import { cn } from "@/lib/field/cn";
 import { showError, showSuccess } from "@/lib/field/notify";
 import { useSession } from "@/lib/field/session";
@@ -251,7 +252,7 @@ export default function LmHandoffModal({
                         {addr.is_primary ? " · Primary" : ""}
                       </span>
                       <span className="mt-0.5 block text-xs text-gray2">
-                        {[addr.address_line_1, addr.town_city].filter(Boolean).join(", ") || "No address details"}
+                        {formatCrmAddress(addr) || "No address details"}
                       </span>
                     </span>
                   </button>

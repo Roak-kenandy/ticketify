@@ -6,6 +6,7 @@ import React from "react";
 import { ToneBadge } from "@/components/field/ui/badge";
 import FormModal from "@/components/field/ui/form-modal";
 import { ErrorState, Skeleton } from "@/components/field/ui/state-views";
+import { formatCrmAddress } from "@/lib/field/address";
 import { apiGet } from "@/lib/field/api";
 import colors from "@/lib/field/colors";
 import { lmStatusLabel, resolveCrmActivityState } from "@/lib/field/crm-activity";
@@ -119,9 +120,7 @@ export default function ActivityDetailModal({
                 {details.contact.phone?.number ? <p className="text-sm text-ink">{details.contact.phone.number}</p> : null}
                 {details.contact.primary_address ? (
                   <p className="text-sm text-ink">
-                    {[details.contact.primary_address.address_line_1, details.contact.primary_address.town_city]
-                      .filter(Boolean)
-                      .join(", ")}
+                    {formatCrmAddress(details.contact.primary_address)}
                   </p>
                 ) : null}
               </div>
