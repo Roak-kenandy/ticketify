@@ -204,12 +204,14 @@ export function TicketsProvider({ children }: { children: React.ReactNode }) {
           });
           existing.forEach((local, id) => {
             if (options?.replace) return;
-            if (
-              !seen.has(id) &&
-              (pendingById.current.has(id) ||
-                local.state === "IN_PROGRESS" ||
-                local.state === "CLOSED")
-            ) {
+            if (seen.has(id)) return;
+            // Ooredoo ownership is the FMS assignee. A ticket that left the
+            // server list was reassigned or closed and must leave this phone.
+            if (pendingById.current.has(id)) {
+              merged.push(mergePending(local));
+              return;
+            }
+            if (!isOoredoo && (local.state === "IN_PROGRESS" || local.state === "CLOSED")) {
               merged.push(mergePending(local));
             }
           });

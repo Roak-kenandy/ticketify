@@ -37,6 +37,8 @@ const MEDIANET_EMAIL = /@medianet\.com\.mv$/i;
 /** Cap each dashboard bucket list (same idea as CRM status board). */
 const BOARD_LIST_LIMIT = 200;
 const UNASSIGNED_TEAM = { id: 'unassigned', name: 'Unassigned' };
+/** FMS list cache is 2 minutes. Keep a brand-new local assign visible until that list catches up. */
+const JUST_ASSIGNED_MS = 5 * 60 * 1000;
 
 @Injectable()
 export class OoredooTicketsService {
@@ -66,31 +68,56 @@ export class OoredooTicketsService {
     // Shared tech2 FMS login (like CRM API key). Ownership is the FMS
     // assignee email / local fms_ticket_assignments — NOT per-ticket detail
     // fetches (that was timing out on 300+ tickets).
+    let listFailed = false;
     const [localRows, summaries] = await Promise.all([
       this.prisma.fmsTicketAssignment.findMany({
         where: { ooredoo_user_id: fmsUserId },
-        select: { fms_ticket_id: true },
+        select: { fms_ticket_id: true, updated_at: true },
       }),
       this.fms.listAssignedSummaries().catch((error) => {
+        listFailed = true;
         this.logger.warn(`FMS list failed: ${error}`);
         return [] as Awaited<ReturnType<OoredooFmsClient['listAssignedSummaries']>>;
       }),
     ]);
     const localIds = new Set(localRows.map((row) => row.fms_ticket_id));
-
+    // The live FMS assignee wins. A stored row must not keep a ticket that
+    // FMS has given to someone else.
     const mine = summaries.filter(
       (ticket) =>
-        this.isAssignedTo(ticket, actor) || localIds.has(ticket.id),
+        this.isAssignedTo(ticket, actor) ||
+        (localIds.has(ticket.id) && !ticket.assignee_email?.trim()),
     );
+    const released = summaries
+      .filter((ticket) => {
+        if (!localIds.has(ticket.id) || this.isAssignedTo(ticket, actor)) return false;
+        return Boolean(ticket.assignee_email?.trim());
+      })
+      .map((ticket) => ticket.id);
+    if (released.length) {
+      void this.prisma.fmsTicketAssignment
+        .deleteMany({
+          where: { fms_ticket_id: { in: released }, ooredoo_user_id: fmsUserId },
+        })
+        .catch((error) => {
+          this.logger.warn(`FMS assignment release: ${error}`);
+        });
+    }
     // Persist ownership off the request path — N serial upserts blocked list loads.
     void this.syncAssignments(mine).catch((error) => {
       this.logger.warn(`FMS assignment sync: ${error}`);
     });
 
-    // Local-only ids not on My Tickets yet (just assigned) — stub, never N× ticket_info.
-    const missingLocal = [...localIds].filter(
-      (id) => !mine.some((t) => t.id === id),
-    );
+    // Just assigned in mPro and not on the FMS list yet. Older rows are history
+    // and must not come back as open tickets.
+    const now = Date.now();
+    const missingLocal = localRows
+      .filter((row) => {
+        if (summaries.some((ticket) => ticket.id === row.fms_ticket_id)) return false;
+        if (listFailed) return true;
+        return now - row.updated_at.getTime() <= JUST_ASSIGNED_MS;
+      })
+      .map((row) => row.fms_ticket_id);
     for (const id of missingLocal.slice(0, 30)) {
       mine.push({
         id,
