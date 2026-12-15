@@ -4,7 +4,7 @@ import { PrismaService } from '../config/prisma/prisma.service';
 import { LoggerService } from '../logger/logger.service';
 import { hasConsoleAccess, UserAccess } from 'src/auth/access/access';
 import { isFmsTicketId } from '../ooredoo-fms/ooredoo-fms.types';
-import { OoredooFmsClient } from '../ooredoo-fms/ooredoo-fms.client';
+import { assigneeMatches, OoredooFmsClient } from '../ooredoo-fms/ooredoo-fms.client';
 
 export type TicketScopeKind = 'ticket' | 'payment' | 'invoice' | 'receipt';
 
@@ -106,9 +106,8 @@ export class TicketAccessService {
       if (!detail.assignee_email) {
         return true;
       }
-      const email = user.email?.trim().toLowerCase();
-      const assignee = detail.assignee_email.trim().toLowerCase();
-      return Boolean(email && email === assignee);
+      const emails = await this.fms.emailsForUser(user.ooredoo_user_id, user.email);
+      return assigneeMatches(detail.assignee_email, emails);
     } catch (error) {
       this.logger.error('TicketAccess', `FMS access check failed: ${error}`);
       return false;

@@ -46,6 +46,19 @@ const LIST_PREFETCH_MS = 90_000;
 /** DataTables page size for /tickets/tickets_assigned/data. */
 const LIST_PAGE_SIZE = 100;
 
+/** True when the FMS assignee is one of this technician's known emails. */
+export function assigneeMatches(
+  assignee: string | null | undefined,
+  emails: Iterable<string | null | undefined>,
+): boolean {
+  const who = assignee?.trim().toLowerCase();
+  if (!who) return false;
+  for (const email of emails) {
+    if (email && email.trim().toLowerCase() === who) return true;
+  }
+  return false;
+}
+
 /** Puts the mPro login on an FMS note. The comment form has no author field of its own. */
 export function signFmsComment(comment: string, email?: string | null): string {
   const who = email?.trim().toLowerCase();
@@ -821,6 +834,32 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
     at: number;
     items: FmsAssignUserOption[];
   } | null = null;
+
+  /**
+   * Login email plus the FMS directory email for this user id. They differ when
+   * mPro login is a personal address and FMS still has the work address.
+   */
+  async emailsForUser(
+    ooredooUserId: string | null | undefined,
+    loginEmail?: string | null,
+  ): Promise<string[]> {
+    const emails = new Set<string>();
+    const login = loginEmail?.trim().toLowerCase();
+    if (login) emails.add(login);
+    const id = ooredooUserId?.trim();
+    if (!id) return [...emails];
+    try {
+      const people = await this.listDirectoryAssignees();
+      const found = people
+        .find((person) => person.id === id)
+        ?.email?.trim()
+        .toLowerCase();
+      if (found) emails.add(found);
+    } catch (error) {
+      this.logger.warn(`FMS user ${id} email: ${error}`);
+    }
+    return [...emails];
+  }
 
   /**
    * Global-ish Assign-to-User list for admin create dropdowns.

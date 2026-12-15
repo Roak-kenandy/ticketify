@@ -11,6 +11,7 @@ import * as path from 'path';
 import { UserAccess } from 'src/auth/access/access';
 import { PrismaService } from 'src/infrastructure/config/prisma/prisma.service';
 import {
+  assigneeMatches,
   fmsCommentAuthor,
   OoredooFmsClient,
   signFmsComment,
@@ -81,16 +82,19 @@ export class OoredooTicketsService {
       }),
     ]);
     const localIds = new Set(localRows.map((row) => row.fms_ticket_id));
+    const emails = await this.fms.emailsForUser(fmsUserId, actor.email);
     // The live FMS assignee wins. A stored row must not keep a ticket that
     // FMS has given to someone else.
     const mine = summaries.filter(
       (ticket) =>
-        this.isAssignedTo(ticket, actor) ||
+        assigneeMatches(ticket.assignee_email, emails) ||
         (localIds.has(ticket.id) && !ticket.assignee_email?.trim()),
     );
     const released = summaries
       .filter((ticket) => {
-        if (!localIds.has(ticket.id) || this.isAssignedTo(ticket, actor)) return false;
+        if (!localIds.has(ticket.id) || assigneeMatches(ticket.assignee_email, emails)) {
+          return false;
+        }
         return Boolean(ticket.assignee_email?.trim());
       })
       .map((ticket) => ticket.id);
@@ -135,7 +139,7 @@ export class OoredooTicketsService {
       });
     }
 
-    const content = mine.map((ticket) => this.toListItem(ticket, actor));
+    const content = mine.map((ticket) => this.toListItem(ticket, actor, emails));
     this.logger.log(
       `Ooredoo listMine ${actor.email}: ${content.length}/${summaries.length} (incl. ${localIds.size} local)`,
     );
@@ -434,7 +438,8 @@ export class OoredooTicketsService {
       throw new BadRequestException('Add a closing comment');
     }
     const detail = await this.fms.getTicket(ticketId);
-    if (!this.isAssignedTo(detail, actor)) {
+    const emails = await this.fms.emailsForUser(actor.ooredoo_user_id, actor.email);
+    if (!assigneeMatches(detail.assignee_email, emails)) {
       throw new BadRequestException('Only the assigned technician can close');
     }
     // Same Change_Ticket_Status post as the FMS portal — tech picks any TT status.
@@ -646,6 +651,7 @@ export class OoredooTicketsService {
       return [] as FmsTicketSummary[];
     });
 
+    const emails = await this.fms.emailsForUser(actor.ooredoo_user_id, actor.email);
     const open = summaries.filter(
       (ticket) =>
         !CLOSED_STATUSES.test(ticket.status ?? '') &&
@@ -679,7 +685,7 @@ export class OoredooTicketsService {
     });
 
     const tickets = filtered
-      .map((ticket) => this.toListItem(ticket, actor))
+      .map((ticket) => this.toListItem(ticket, actor, emails))
       .sort((a, b) => (b.creation_date ?? 0) - (a.creation_date ?? 0));
 
     this.logger.log(
@@ -818,15 +824,6 @@ export class OoredooTicketsService {
     );
   }
 
-  private isAssignedTo(
-    ticket: { assignee_email: string | null },
-    actor: OoredooActor,
-  ): boolean {
-    const email = actor.email?.trim().toLowerCase();
-    const assignee = ticket.assignee_email?.trim().toLowerCase();
-    return Boolean(email && assignee && email === assignee);
-  }
-
   private async canView(
     ticket: FmsTicketDetail,
     actor: OoredooActor,
@@ -838,7 +835,8 @@ export class OoredooTicketsService {
     if (!ticket.assignee_email) {
       return true;
     }
-    if (this.isAssignedTo(ticket, actor)) {
+    const emails = await this.fms.emailsForUser(actor.ooredoo_user_id, actor.email);
+    if (assigneeMatches(ticket.assignee_email, emails)) {
       return true;
     }
     if (!actor.ooredoo_user_id) {
@@ -874,10 +872,11 @@ export class OoredooTicketsService {
   private assigneeView(
     ticket: { assignee_email: string | null },
     actor: OoredooActor,
+    emails: Iterable<string> = [actor.email ?? ''],
   ) {
     const email = ticket.assignee_email?.trim().toLowerCase() || '';
     const hasAssignee = Boolean(email && email !== '-' && email.includes('@'));
-    if (hasAssignee && this.isAssignedTo(ticket, actor)) {
+    if (hasAssignee && assigneeMatches(ticket.assignee_email, emails)) {
       return {
         user: {
           id: actor.crm_user_id,
@@ -911,6 +910,7 @@ export class OoredooTicketsService {
       sub_category?: string | null;
     },
     actor: OoredooActor,
+    emails?: Iterable<string>,
   ) {
     const state = this.mapState(ticket.status);
     // Card body = sub-category (e.g. LOS blinking); main category stays a badge only.
@@ -931,13 +931,14 @@ export class OoredooTicketsService {
         person_name: { full_name: ticket.customer_name },
         phone: { number: ticket.customer_contact ?? null },
       },
-      assigned_to: this.assigneeView(ticket, actor),
+      assigned_to: this.assigneeView(ticket, actor, emails),
       categories: mainCategory ? [{ name: mainCategory }] : [],
       sub_category: subCategory,
     };
   }
 
   private async toDetail(ticket: FmsTicketDetail, actor: OoredooActor) {
+    const emails = await this.fms.emailsForUser(actor.ooredoo_user_id, actor.email);
     const state = this.mapState(ticket.status);
     const stage = this.stageFor(state);
     const apiUrl = String(this.config.get('API_URL') ?? '').replace(/\/$/, '');
@@ -984,7 +985,7 @@ export class OoredooTicketsService {
         // No CRM services for FMS — UI shows description in that slot instead.
         services: { content: [] },
       },
-      assigned_to: this.assigneeView(ticket, actor),
+      assigned_to: this.assigneeView(ticket, actor, emails),
       categories: mainCategory ? [{ name: mainCategory }] : [],
       sub_category: subCategory,
       notes: {
