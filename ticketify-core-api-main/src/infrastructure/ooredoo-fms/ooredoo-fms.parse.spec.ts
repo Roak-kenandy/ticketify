@@ -127,6 +127,27 @@ describe('FMS customer and installation addresses', () => {
       'IMRAN KHALEEL',
     );
   });
+
+  it('reads the account id from the account_info link', () => {
+    const html = `
+      <div class="row">
+        <div class="col-md-6 col-6"><p>Account Number</p></div>
+        <div class="col-md-6 col-6">
+          <a href="https://www.ooredoo.mv/webapps/FMS/public/customers/account_info/40108549">40108549</a>
+        </div>
+      </div>
+      <div class="row">
+        <div class="col-md-6 col-6"><p>Customer ID</p></div>
+        <div class="col-md-6 col-6"><p>4165469</p></div>
+      </div>
+    `;
+    const detail = (
+      client as unknown as {
+        parseTicketDetail(id: string, html: string): { account_number: string | null };
+      }
+    ).parseTicketDetail('178667', html);
+    expect(detail.account_number).toBe('40108549');
+  });
 });
 
 describe('Ooredoo Field Support PPPoE', () => {

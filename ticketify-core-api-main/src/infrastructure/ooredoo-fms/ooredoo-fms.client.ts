@@ -1623,7 +1623,7 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
       partner: field('Partner'),
       region: field('Assigned Region'),
       assignee_email: this.assigneeEmail(html),
-      account_number: field('Account Number'),
+      account_number: this.accountNumber(html) || field('Account Number'),
       serial_number: field('Serial Number'),
       customer_name:
         undoublePersonName(
@@ -1868,6 +1868,13 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
     }
     const email = plain.split('|')[0]?.trim();
     return email?.includes('@') ? email : null;
+  }
+
+  /** Account Number is often a link to account_info/{id}, not a plain paragraph. */
+  private accountNumber(html: string): string | null {
+    const labelAt = html.search(/>\s*Account Number\s*<\/p>/i);
+    const window = labelAt >= 0 ? html.slice(labelAt, labelAt + 800) : html;
+    return window.match(/customers\/account_info\/(\d{4,12})/i)?.[1] ?? null;
   }
 
   private labeledValue(html: string, label: string): string | null {
