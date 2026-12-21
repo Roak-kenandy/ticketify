@@ -380,7 +380,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { type: "p", text: "Charges is the customer's bill on an in-progress Medianet ticket. It is separate from Inventory. Inventory is what you fitted. Charges are the priced items on the invoice. The screen has three steps: Items, Invoice, and Payment." },
       { type: "h", text: "What you do" },
       { type: "steps", items: [
-        "Open Charges. Tick each charge item and set the quantity. If the list says no charge items are configured, stop and ask an admin. You cannot type your own price.",
+        "Open Charges. Tick each charge item and set the quantity. For an ONT, tick the ONT type that was installed. If the list says no charge items are configured, stop and ask an admin. You cannot type your own price.",
         "Check the customer mobile. The pay-link SMS goes to that number. If you change it, tick send to this number instead of the contact number.",
         "Review invoice. Read each line, the GST, and the total due.",
         "Create invoice and send pay link. The customer receives an SMS with the charges and a secure pay link.",
