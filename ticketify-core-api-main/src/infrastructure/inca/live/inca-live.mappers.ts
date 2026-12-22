@@ -800,6 +800,44 @@ export function mapRegisteredOnt(
     olt_name: input.olt_name ?? null,
     pon: input.pon || null,
     terminal_node_id: null,
+    device_id: id(row.id),
+  };
+}
+
+/** HM Phase 2 simplified Terminal Node addition. Identity and number are the CRM device code. */
+export function hmPhase2NodeBody(input: {
+  name: string;
+  identity: string;
+  number: string;
+  city_id: string;
+  street_id: string;
+  optical_device_id: string;
+}) {
+  return {
+    serviceAreaId: null,
+    name: input.name,
+    identity: input.identity,
+    cityId: input.city_id,
+    streetId: input.street_id,
+    connected: true,
+    contact: null,
+    contract: null,
+    customVlanTaggingIptvId: null,
+    customVlanTaggingNetId: null,
+    email: null,
+    ftth: true,
+    hookTime: null,
+    hookedById: null,
+    isPppoe: false,
+    number: input.number,
+    numberExt: null,
+    opticalDeviceId: input.optical_device_id,
+    packageId: null,
+    password: null,
+    phone: null,
+    radiusPassword: null,
+    radiusUsername: null,
+    terminalNodeOltId: null,
   };
 }
 

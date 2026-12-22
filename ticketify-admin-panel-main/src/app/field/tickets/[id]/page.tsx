@@ -663,6 +663,13 @@ export default function TicketDetailsPage() {
                     href={dialablePhone ? `tel:${dialablePhone}` : undefined}
                   />
                   <InfoRow icon={Barcode} label="Customer code" value={data?.contact?.code} />
+                  {!isOoredoo ? (
+                    <InfoRow
+                      icon={Box}
+                      label="Device code"
+                      value={(data?.contact?.device_codes ?? []).join(", ")}
+                    />
+                  ) : null}
                   {isOoredoo && (data?.fms?.customer || data?.fms?.installation) ? (
                     <>
                       <FmsPlace title="Customer details" place={data?.fms?.customer} kind="customer" />

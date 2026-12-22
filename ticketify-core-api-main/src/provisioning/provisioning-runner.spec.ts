@@ -83,6 +83,44 @@ describe('ProvisioningRunner', () => {
     expect(JSON.stringify(outcome.result)).not.toContain('secret123');
   });
 
+  it('registers HM Phase 2 on OLT-HM-PHS2 and adds the terminal node', async () => {
+    const { rec, state } = recorder();
+    const outcome = await new ProvisioningRunner(inca, rec, config).run(
+      input({
+        action: 'HM_PHASE_2',
+        ont_serial: 'HWTC00HM2ABCD',
+        device_type: '52',
+        terminal_node: {
+          name: 'Roak Test HM 2',
+          number: '598388',
+          client_identity: '598388',
+          client_name: 'Roak Test HM 2',
+          city_id: '47',
+          new_city: null,
+          street_id: '4183',
+          new_street: null,
+          phone: null,
+          email: null,
+        },
+      }),
+      null,
+      null,
+    );
+
+    expect(state.stages).toEqual([
+      'VALIDATING',
+      'REGISTERING_ONT',
+      'APPLYING_CONFIG',
+    ]);
+    expect(outcome.installs_ont).toBe(true);
+    expect(outcome.result).toMatchObject({
+      ont_serial: 'HWTC00HM2ABCD',
+      olt_id: '41',
+      connected: true,
+    });
+    expect(state.steps.join(' ')).toContain('OLT-HM-PHS2');
+  });
+
   it('registers only on the OLT / PON the technician confirmed', async () => {
     const detected = await inca.detectOnOlt('HWTC0002ABCD');
     expect(detected?.device_type).toBe('HG8145X6');
@@ -1069,6 +1107,7 @@ describe('provisioning policy', () => {
       'RELOCATION',
       'SIGNAL_CHECK',
       'RE_PROVISION',
+      'HM_PHASE_2',
     ]);
     expect(fault.recommended).toEqual(['ONT_REPLACEMENT']);
     expect(fault.required_action).toBeNull();
@@ -1083,6 +1122,7 @@ describe('provisioning policy', () => {
       'ONT_REPLACEMENT',
       'SIGNAL_CHECK',
       'RE_PROVISION',
+      'HM_PHASE_2',
     ]);
     expect(relocation.required_action).toBeNull();
     expect(relocation.signal_required).toBe(false);
@@ -1095,8 +1135,9 @@ describe('provisioning policy', () => {
       'ONT_REPLACEMENT',
       'RELOCATION',
       'RE_PROVISION',
+      'HM_PHASE_2',
     ]);
-    expect(provisioningPolicy(null, '').actions).toHaveLength(5);
+    expect(provisioningPolicy(null, '').actions).toHaveLength(6);
   });
 
   it('classifies optical readings against the configured range', () => {

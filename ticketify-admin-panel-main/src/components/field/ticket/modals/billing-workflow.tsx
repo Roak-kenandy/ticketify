@@ -111,15 +111,23 @@ export default function BillingWorkflowModal({
       apiGet(`/billing/tickets/${ticketId}/context`, token),
       loadCatalog(),
     ]);
-    if (workflowResult.status === "fulfilled") {
-      applyWorkflow(workflowResult.value);
+    const workflow = workflowResult.status === "fulfilled" ? workflowResult.value : null;
+    if (workflow) {
+      applyWorkflow(workflow);
     } else {
-      setBootError(workflowResult.reason?.message || "Could not load billing");
+      setBootError(
+        workflowResult.status === "rejected"
+          ? workflowResult.reason?.message || "Could not load billing"
+          : "Could not load billing",
+      );
     }
     if (contextResult.status === "fulfilled") {
       const ctx = contextResult.value ?? {};
-      setDefaultPhone(ctx.default_payment_phone ?? "");
-      setPhone(ctx.default_payment_phone ?? "");
+      const defaultMobile = ctx.default_payment_phone ?? "";
+      const sentMobile = workflow?.pending_payment_phone ?? "";
+      setDefaultPhone(defaultMobile);
+      setPhone(sentMobile || defaultMobile);
+      setPhoneOverride(Boolean(sentMobile && defaultMobile && sentMobile !== defaultMobile));
       if (ctx.gst_rate != null) {
         setGstRate(ctx.gst_rate);
       }
@@ -237,14 +245,21 @@ export default function BillingWorkflowModal({
   }
 
   async function resendSms() {
+    if (!validatePhone()) {
+      return;
+    }
     setLoading(true);
     try {
       await apiPost(
         `/payments/tickets/${ticketId}`,
-        { resend_sms: true, payment_phone: phone.trim(), phone_override_confirmed: phoneOverride },
+        {
+          resend_sms: true,
+          payment_phone: phone.trim(),
+          phone_override_confirmed: phoneChanged ? phoneOverride : false,
+        },
         token,
       );
-      showSuccess("Payment link resent");
+      showSuccess(`Payment link resent to ${phone.trim()}`);
     } catch (err: any) {
       showError(err?.message || "Could not resend the link");
     } finally {
@@ -505,6 +520,36 @@ export default function BillingWorkflowModal({
                     The customer pays from the SMS link. This screen updates automatically once the bank confirms the
                     payment.
                   </p>
+                  <SectionTitle>Mobile for the pay link</SectionTitle>
+                  <input
+                    className="input text-base"
+                    type="tel"
+                    inputMode="tel"
+                    value={phone}
+                    onChange={(event) => {
+                      setPhone(event.target.value);
+                      setPhoneOverride(false);
+                    }}
+                    placeholder="Mobile number for the pay link"
+                  />
+                  {phoneChanged ? (
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={phoneOverride}
+                      onClick={() => setPhoneOverride((o) => !o)}
+                      className="flex items-center gap-2 text-left"
+                    >
+                      {phoneOverride ? (
+                        <CheckSquare className="h-5 w-5 shrink-0 text-primary" />
+                      ) : (
+                        <Square className="h-5 w-5 shrink-0 text-gray3" />
+                      )}
+                      <span className="flex-1 text-[13px] text-gray2">
+                        Send to this number instead of the contact number ({defaultPhone}). Use this if someone else is paying.
+                      </span>
+                    </button>
+                  ) : null}
                   <PrimaryButton text="Check payment status" onClick={checkPayment} loading={loading} />
                   <SecondaryButton text="Resend SMS link" onClick={resendSms} disabled={loading} />
                 </>

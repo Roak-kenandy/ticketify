@@ -193,4 +193,38 @@ export class TicketSnapshotService {
       source: 'OOREDOO',
     };
   }
+
+  /** CRM device custom field whose key is "code". Medianet contacts only. */
+  async deviceCodes(contactId: string | null): Promise<string[]> {
+    if (!contactId) return [];
+    const codes: string[] = [];
+    const seen = new Set<string>();
+    try {
+      for (let page = 1; page <= 10; page++) {
+        const result = await this.crm.request<{
+          content?: Array<{
+            custom_fields?: Array<{ key?: string; value?: unknown }>;
+          }>;
+          paging?: { has_more?: boolean };
+        }>(
+          'GET',
+          `/devices?contact_id=${encodeURIComponent(contactId)}&include_custom_fields=true&size=50&page=${page}`,
+        );
+        if (!result.ok) break;
+        for (const device of result.data?.content ?? []) {
+          for (const field of device.custom_fields ?? []) {
+            if (field?.key !== 'code') continue;
+            const value = String(field.value ?? '').trim();
+            if (!value || seen.has(value)) continue;
+            seen.add(value);
+            codes.push(value);
+          }
+        }
+        if (!result.data?.paging?.has_more) break;
+      }
+    } catch {
+      return codes;
+    }
+    return codes;
+  }
 }

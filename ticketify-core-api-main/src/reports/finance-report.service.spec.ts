@@ -45,8 +45,13 @@ function setup(payments: unknown[]) {
     getServiceRequest: jest.fn().mockResolvedValue({ ok: false }),
     request: jest.fn(),
   };
-  const service = new FinanceReportService(prisma as never, crm as never);
-  return { service, prisma };
+  const fms = { getTicket: jest.fn() };
+  const service = new FinanceReportService(
+    prisma as never,
+    crm as never,
+    fms as never,
+  );
+  return { service, prisma, crm, fms };
 }
 
 describe('FinanceReportService', () => {
@@ -119,7 +124,38 @@ describe('FinanceReportService', () => {
     expect(xml).toContain('<Data ss:Type="String">2026-10-02 01:30</Data>');
     expect(xml).toContain('<Data ss:Type="String">Total</Data>');
     expect(xml).toContain('<Data ss:Type="String">BML local id</Data>');
+    expect(xml).toContain('<Data ss:Type="String">Customer code</Data>');
     expect(xml).toContain('<Data ss:Type="String">ref1</Data>');
+  });
+
+  it('puts the CRM customer code on a Medianet payment', async () => {
+    const { service, crm } = setup([payment()]);
+    crm.getServiceRequest.mockResolvedValue({
+      ok: true,
+      data: { contact: { code: '121202', name: 'Customer' } },
+    });
+
+    const [row] = await service.list({});
+    expect(row.customer_code).toBe('121202');
+    expect(row.customer_name).toBe('Customer');
+  });
+
+  it('puts the Ooredoo account number on an FMS payment', async () => {
+    const { service, crm, fms } = setup([
+      payment({ crm_ticket_id: '123456' }),
+    ]);
+    fms.getTicket.mockResolvedValue({
+      account_number: '40108549',
+      customer_name: 'Ooredoo customer',
+      customer_contact: '7770000',
+      category: 'Fault',
+      type: null,
+    });
+
+    const [row] = await service.list({});
+    expect(crm.getServiceRequest).not.toHaveBeenCalled();
+    expect(row.customer_code).toBe('40108549');
+    expect(row.customer_name).toBe('Ooredoo customer');
   });
 
   it('summary totals count confirmed payments; pending links are counted apart', async () => {

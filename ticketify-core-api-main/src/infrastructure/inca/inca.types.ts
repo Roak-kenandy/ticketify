@@ -188,6 +188,18 @@ export type IncaCreateSubscriber = {
 /** A created subscriber plus what INCA had to create or reused on the way, for the run log. */
 export type IncaCreatedSubscriber = IncaSubscriber & { notes?: string[] };
 
+export type IncaHmPhase2Node = {
+  name: string;
+  identity: string;
+  number: string;
+  city_id: string | null;
+  new_city: { name: string; area_code: string } | null;
+  street_id: string | null;
+  new_street: string | null;
+  optical_device_id: string;
+  serial: string;
+};
+
 export type IncaLookupPurpose = 'new_connection' | 'existing_service';
 
 export interface IncaClient {
@@ -223,6 +235,11 @@ export interface IncaClient {
     pon: string;
   }): Promise<IncaDevice>;
   createSubscriber(input: IncaCreateSubscriber): Promise<IncaCreatedSubscriber>;
+  /**
+   * HM Phase 2: create the Terminal Node and attach the already-registered ONT
+   * in one INCA call. No package, PPPoE, or Todo wait.
+   */
+  addHmPhase2Node(input: IncaHmPhase2Node): Promise<IncaSubscriber>;
   /** Removes the ONU from the node (INCA "Revoke"); INCA then deletes it from the OLT. */
   revokeOnu(terminalNodeId: string, serial: string): Promise<void>;
   addOnu(terminalNodeId: string, serial: string): Promise<void>;

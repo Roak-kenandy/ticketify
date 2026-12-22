@@ -4,6 +4,7 @@ import {
   IncaCreatedSubscriber,
   IncaCreateSubscriber,
   IncaDevice,
+  IncaHmPhase2Node,
   IncaLocationInput,
   IncaLocationUpdate,
   IncaLookupPurpose,
@@ -53,6 +54,7 @@ import {
   mapTerminalNodeMatches,
   terminalNodeNameFilter,
   opticalDeviceFilter,
+  hmPhase2NodeBody,
   registerOntBody,
   sameName,
   streetBody,
@@ -405,6 +407,45 @@ export class LiveIncaClient implements IncaClient {
       pon: null,
       notes,
     };
+  }
+
+  async addHmPhase2Node(input: IncaHmPhase2Node): Promise<IncaSubscriber> {
+    const existing = await this.findSubscriberBySerial(input.serial);
+    if (existing) {
+      if (existing.client_identifier.trim() === input.identity.trim()) {
+        return existing;
+      }
+      throw new IncaRejectedError(
+        `ONT ${input.serial} is already on Terminal Node ${existing.terminal_node_id}`,
+      );
+    }
+    if (!isIncaId(input.optical_device_id)) {
+      throw new IncaRejectedError('INCA did not return the optical device id');
+    }
+    const notes: string[] = [];
+    const city = await this.ensureCity(input, null, notes);
+    const street = await this.ensureStreet(city, input, null, notes);
+    const added = await this.transport.post<{ response?: boolean }>(
+      '/fttx/terminal-nodes/simplified-addition',
+      hmPhase2NodeBody({
+        name: input.name,
+        identity: input.identity,
+        number: input.number,
+        city_id: city.code,
+        street_id: street.code,
+        optical_device_id: input.optical_device_id,
+      }),
+    );
+    if (added && added.response === false) {
+      throw new IncaRejectedError('INCA did not add the HM Phase 2 terminal node');
+    }
+    const created = await this.findSubscriberBySerial(input.serial);
+    if (!created) {
+      throw new IncaUnavailableError(
+        'INCA added the HM Phase 2 terminal node but it could not be read back',
+      );
+    }
+    return created;
   }
 
   private async serviceAreaId(label: string): Promise<string | null> {

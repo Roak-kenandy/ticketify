@@ -47,11 +47,9 @@ type PaymentMetadata = {
   review_reason?: string;
   last_bml_check_at?: string;
   error?: string;
-  reminders?: { at: string; by: string | null }[];
+  reminders?: { at: string; by: string | null; phone?: string }[];
   requeued_at?: string;
 };
-
-export const PAYMENT_REMINDER_GAP_MS = 60 * 60 * 1000;
 
 export type SyncSource =
   | 'webhook'
@@ -1158,6 +1156,12 @@ export class TicketPaymentService {
       totalMvr: Number(pending.amount_mvr),
       paymentUrl: linkForSms,
     });
+    await this.prisma.ticketPayment.update({
+      where: { id: pending.id },
+      data: {
+        metadata: { ...meta, payment_phone: paymentPhone } as Prisma.InputJsonValue,
+      },
+    });
 
     void this.audit
       .log({
@@ -1178,8 +1182,12 @@ export class TicketPaymentService {
     };
   }
 
-  /** Finance "Send reminder": texts the customer the open payment link again, at most once an hour. */
-  async sendPaymentReminder(reference: string, actorUserId?: string) {
+  /** Finance "Send reminder": texts the open payment link again, to the number finance chooses. */
+  async sendPaymentReminder(
+    reference: string,
+    actorUserId?: string,
+    paymentPhone?: string,
+  ) {
     let payment = await this.prisma.ticketPayment.findUnique({
       where: { reference },
       include: { invoice: true },
@@ -1187,13 +1195,6 @@ export class TicketPaymentService {
     if (!payment) throw new NotFoundException('Payment not found');
     if (payment.status !== TicketPaymentStatus.PENDING) {
       throw new BadRequestException('This payment is not pending any more.');
-    }
-    const previous = this.meta(payment).reminders ?? [];
-    const last = previous[previous.length - 1]?.at;
-    if (last && Date.now() - new Date(last).getTime() < PAYMENT_REMINDER_GAP_MS) {
-      throw new BadRequestException(
-        'A reminder was sent less than an hour ago. Try again later.',
-      );
     }
 
     let bmlPayUrl: string | null = null;
@@ -1214,8 +1215,11 @@ export class TicketPaymentService {
       number?: string;
       contact?: { phone?: { number?: string }; person_name?: { full_name?: string } };
     };
-    const phone = meta.payment_phone || this.defaultPhoneFromSr(srData);
-    if (!phone) throw new BadRequestException('Customer mobile number not found in CRM');
+    const requested = paymentPhone?.trim();
+    const phone = requested
+      ? this.paymentMobile(requested)
+      : meta.payment_phone || this.defaultPhoneFromSr(srData);
+    if (!phone) throw new BadRequestException('Enter the mobile number for the payment link');
 
     const gatewayMode = bmlPayUrl || meta.bml_pay_url ? 'bml' : meta.gateway_mode ?? 'invoice_only';
     const resolvedBmlPay =
@@ -1241,10 +1245,15 @@ export class TicketPaymentService {
     await this.sms.publishSMS({ phone, message });
 
     const sentAt = new Date().toISOString();
-    const reminders = [...(meta.reminders ?? []), { at: sentAt, by: actorUserId ?? null }];
+    const reminders = [
+      ...(meta.reminders ?? []),
+      { at: sentAt, by: actorUserId ?? null, phone },
+    ];
     await this.prisma.ticketPayment.update({
       where: { id: payment.id },
-      data: { metadata: { ...meta, reminders } as Prisma.InputJsonValue },
+      data: {
+        metadata: { ...meta, payment_phone: phone, reminders } as Prisma.InputJsonValue,
+      },
     });
     void this.audit
       .log({
@@ -1257,7 +1266,15 @@ export class TicketPaymentService {
       })
       .catch(() => undefined);
 
-    return { reference, reminders_sent: reminders.length, last_reminder_at: sentAt };
+    return { reference, reminders_sent: reminders.length, last_reminder_at: sentAt, payment_phone: phone };
+  }
+
+  private paymentMobile(raw: string): string {
+    const compact = raw.replace(/[\s()-]/g, '');
+    if (!/^\+?\d{7,15}$/.test(compact)) {
+      throw new BadRequestException('Enter a valid mobile number');
+    }
+    return compact;
   }
 
   async reconcile(reference: string, actorUserId?: string) {

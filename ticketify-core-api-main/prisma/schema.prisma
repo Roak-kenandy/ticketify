@@ -626,6 +626,7 @@ enum ProvisioningAction {
   RELOCATION
   SIGNAL_CHECK
   RE_PROVISION
+  HM_PHASE_2
 }
 
 enum ProvisioningStatus {

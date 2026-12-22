@@ -138,6 +138,10 @@ const ACTION_META: Record<ProvisioningAction, { icon: LucideIcon; hint: string }
     icon: RefreshCw,
     hint: "Search the ONT already on the customer. Start re-registers it in INCA, waits until Todo is clear, then reads the optical level.",
   },
+  HM_PHASE_2: {
+    icon: Box,
+    hint: "Register the ONT on OLT-HM-PHS2, then add the terminal node with the customer's device code. No package, PPPoE, or optical wait.",
+  },
 };
 
 export default function ProvisioningModal({
@@ -236,14 +240,20 @@ export default function ProvisioningModal({
       pppoePassword: ctx.suggested.pppoe_password ?? "",
       pppoeConfirmed: false,
       deviceType: ctx.options.device_types.length === 1 ? ctx.options.device_types[0].code : null,
-      tnName: ctx.suggested.terminal_node?.name ?? ctx.customer_name ?? "",
+      tnName:
+        next === "HM_PHASE_2"
+          ? `${ctx.suggested.terminal_node?.name ?? ctx.customer_name ?? ""} HM 2`.trim()
+          : (ctx.suggested.terminal_node?.name ?? ctx.customer_name ?? ""),
       tnClientName: ctx.customer_name ?? "",
-      tnIdentity: crmIdentity(ctx) ?? "",
+      tnIdentity: next === "HM_PHASE_2" ? (ctx.suggested.device_codes?.[0] ?? "") : (crmIdentity(ctx) ?? ""),
       tnPhone: ctx.suggested.terminal_node?.phone ?? "",
       ...(relocating
         ? currentLocation(sub)
         : {
-            tnNumber: ctx.suggested.terminal_node?.number ?? "",
+            tnNumber:
+              next === "HM_PHASE_2"
+                ? (ctx.suggested.device_codes?.[0] ?? "")
+                : (ctx.suggested.terminal_node?.number ?? ""),
             tnCityId: ctx.suggested.terminal_node?.city_id ?? null,
           }),
     });
@@ -308,6 +318,7 @@ export default function ProvisioningModal({
       const needsOnt =
         action === "NEW_CONNECTION" ||
         action === "ONT_REPLACEMENT" ||
+        action === "HM_PHASE_2" ||
         (action === "RELOCATION" && form.newOnt) ||
         action === "SIGNAL_CHECK";
       const txn: ProvisioningTransaction = await apiPost(
@@ -337,7 +348,12 @@ export default function ProvisioningModal({
             ctx && asksPppoe(ctx, form, action) && pppoeChanged(ctx, form) ? form.pppoeConfirmed : undefined,
           new_ont: action === "RELOCATION" ? form.newOnt : undefined,
           terminal_node_id: action === "RELOCATION" && form.newOnt ? (form.nodeId ?? undefined) : undefined,
-          terminal_node: action === "NEW_CONNECTION" ? terminalNodePayload(form) : undefined,
+          terminal_node:
+            action === "NEW_CONNECTION"
+              ? terminalNodePayload(form)
+              : action === "HM_PHASE_2"
+                ? hmPhase2Payload(form)
+                : undefined,
           location: action === "RELOCATION" ? locationPayload(form) : undefined,
           ...(form.detection && confirmsOlt(action, form, form.detection) && form.oltConfirmed
             ? {
@@ -510,6 +526,16 @@ function locationPayload(form: Form) {
   };
 }
 
+function hmPhase2Payload(form: Form) {
+  const code = form.tnNumber.trim();
+  return {
+    ...locationPayload(form),
+    name: form.tnName.trim(),
+    client_identity: code,
+    client_name: form.tnName.trim(),
+  };
+}
+
 function terminalNodePayload(form: Form) {
   const optional = (value: string) => value.trim() || undefined;
   const identity = form.tnIdentity.trim().toUpperCase();
@@ -551,7 +577,7 @@ function confirmsOlt(action: ProvisioningAction, form: Form, detection: OntDetec
 }
 
 function needsDetection(action: ProvisioningAction) {
-  return action !== "SIGNAL_CHECK" && action !== "RE_PROVISION";
+  return action !== "SIGNAL_CHECK" && action !== "RE_PROVISION" && action !== "HM_PHASE_2";
 }
 
 /** Relocation without a new ONT detects the customer's current ONT at the destination. */
@@ -583,7 +609,10 @@ function relocationNote(action: ProvisioningAction, form: Form, detection: OntDe
 function validate(action: ProvisioningAction, form: Form, ctx: ProvisioningContext): FormErrors {
   const errors: FormErrors = {};
   const serialNeeded =
-    action === "NEW_CONNECTION" || action === "ONT_REPLACEMENT" || (action === "RELOCATION" && form.newOnt);
+    action === "NEW_CONNECTION" ||
+    action === "ONT_REPLACEMENT" ||
+    action === "HM_PHASE_2" ||
+    (action === "RELOCATION" && form.newOnt);
   if (serialNeeded && !normalizeSerial(form.serial)) {
     errors.serial = "Scan or enter the ONT serial";
   } else if (form.serial && !isValidSerial(form.serial)) {
@@ -632,6 +661,12 @@ function validate(action: ProvisioningAction, form: Form, ctx: ProvisioningConte
       errors.package = "Choose the package";
     }
     Object.assign(errors, validateTerminalNode(form));
+  }
+  if (action === "HM_PHASE_2") {
+    Object.assign(errors, validateLocation(form));
+    if (form.tnName.trim().length < 2) {
+      errors.tnName = "Enter the terminal node name";
+    }
   }
   if (asksPppoe(ctx, form, action)) {
     if (!/^[A-Za-z0-9._@-]{3,64}$/.test(form.pppoeUsername.trim())) {
@@ -1094,7 +1129,7 @@ function FormView({
   const sub = looked?.subscriber ?? ctx.subscriber;
   const detectedType = ctx.options.device_types.find((type) => type.code === form.detection?.device_type);
   const showSerial = action !== "RELOCATION" || form.newOnt;
-  const showDevice = action === "NEW_CONNECTION" || action === "ONT_REPLACEMENT";
+  const showDevice = action === "NEW_CONNECTION" || action === "ONT_REPLACEMENT" || action === "HM_PHASE_2";
 
   let step = 0;
   const nextStep = () => ++step;
@@ -1115,7 +1150,7 @@ function FormView({
         <p className="text-[15px] font-semibold text-ink">{ctx.customer_name}</p>
         {ctx.address ? <p className="text-xs leading-4 text-gray2">{ctx.address}</p> : null}
         <p className="mt-2 text-[13px] leading-5 text-gray2">{ACTION_META[action].hint}</p>
-        {action !== "NEW_CONNECTION" && sub ? (
+        {action !== "NEW_CONNECTION" && action !== "HM_PHASE_2" && sub ? (
           <div className="mt-2 border-t border-borderlight pt-2">
             <Fact label="Terminal node" value={sub.terminal_node_id} />
             <Fact label="Current ONT" value={sub.onu_serials.join(", ")} />
@@ -1125,7 +1160,7 @@ function FormView({
           </div>
         ) : null}
       </SheetCard>
-      {action !== "NEW_CONNECTION" && !sub && !reprovisioning && !((replacing || relocating) && currentOntRequired(ctx)) ? (
+      {action !== "NEW_CONNECTION" && action !== "HM_PHASE_2" && !sub && !reprovisioning && !((replacing || relocating) && currentOntRequired(ctx)) ? (
         <InlineBanner
           tone="warning"
           message="No existing INCA subscriber was found for this customer. INCA will reject the request."
@@ -1283,6 +1318,17 @@ function FormView({
         />
       ) : null}
 
+      {action === "HM_PHASE_2" ? (
+        <HmPhase2Section
+          step={nextStep()}
+          ticketId={ticketId}
+          ctx={ctx}
+          form={form}
+          errors={errors}
+          onChange={onChange}
+        />
+      ) : null}
+
       {showService ? (
         <FormSection step={nextStep()} title="Service" subtitle="Applied to the Terminal Node in INCA.">
           {areaChoices.length > 0 ? (
@@ -1369,6 +1415,70 @@ type NodeMatch = {
   status: string | null;
   olt_name: string | null;
 };
+
+/** HM Phase 2: device code, name, city and street. OLT is always OLT-HM-PHS2. */
+function HmPhase2Section({
+  step,
+  ticketId,
+  ctx,
+  form,
+  errors,
+  onChange,
+}: {
+  step: number;
+  ticketId: string;
+  ctx: ProvisioningContext;
+  form: Form;
+  errors: FormErrors;
+  onChange: (patch: Partial<Form>) => void;
+}) {
+  const input = (key: keyof Form) => cn("input", errors[key] && "border-error");
+  const codes = ctx.suggested.device_codes ?? [];
+  return (
+    <FormSection
+      step={step}
+      title="HM Phase 2"
+      subtitle="The ONT is registered on OLT-HM-PHS2. Identity and number are the device code."
+    >
+      <Field
+        label="Device code"
+        error={errors.tnNumber}
+        hint={codes.length ? "Filled from the customer's CRM device. Change it if needed." : "Enter the device code."}
+      >
+        {codes.length > 1 ? (
+          <SelectInput
+            label="Device code"
+            placeholder="Choose the device code…"
+            options={codes.map((code) => ({ value: code, label: code }))}
+            value={form.tnNumber || null}
+            error={!!errors.tnNumber}
+            onChange={(code) => onChange({ tnNumber: code ?? "", tnIdentity: code ?? "" })}
+          />
+        ) : (
+          <input
+            className={input("tnNumber")}
+            value={form.tnNumber}
+            onChange={(event) => {
+              const code = event.target.value.replace(/\D/g, "");
+              onChange({ tnNumber: code, tnIdentity: code });
+            }}
+            inputMode="numeric"
+            maxLength={15}
+          />
+        )}
+      </Field>
+      <Field label="Name" error={errors.tnName}>
+        <input
+          className={input("tnName")}
+          value={form.tnName}
+          onChange={(event) => onChange({ tnName: event.target.value })}
+          maxLength={120}
+        />
+      </Field>
+      <LocationFields ticketId={ticketId} ctx={ctx} form={form} errors={errors} onChange={onChange} />
+    </FormSection>
+  );
+}
 
 /** New-ONT relocation: pick the customer from a Terminal Node name search. */
 function CustomerSearchSection({
@@ -2084,7 +2194,9 @@ function RunView({
       ? ["VALIDATING", "VERIFYING"]
       : run.action === "RE_PROVISION"
         ? ["VALIDATING", "APPLYING_CONFIG", "WAITING_TODO", "VERIFYING"]
-        : PIPELINE;
+        : run.action === "HM_PHASE_2"
+          ? ["VALIDATING", "REGISTERING_ONT", "APPLYING_CONFIG"]
+          : PIPELINE;
   const attemptSteps = run.steps.filter((step) => step.attempt === run.attempts);
   const pointer =
     run.status === "SUCCEEDED"

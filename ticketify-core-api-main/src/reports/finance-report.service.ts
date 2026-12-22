@@ -2,7 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, TicketPaymentStatus } from '@prisma/client';
 import { PrismaService } from 'src/infrastructure/config/prisma/prisma.service';
 import { CrmApiClient } from 'src/infrastructure/crm/crm-api.client';
-import { PAYMENT_REMINDER_GAP_MS } from 'src/payments/ticket-payment.service';
+import { OoredooFmsClient } from 'src/infrastructure/ooredoo-fms/ooredoo-fms.client';
+import { isFmsTicketId } from 'src/infrastructure/ooredoo-fms/ooredoo-fms.types';
 
 export type FinancePaymentRow = {
   invoice_no: string;
@@ -15,6 +16,8 @@ export type FinancePaymentRow = {
   ticket_category: string;
   customer_name: string;
   customer_phone: string;
+  /** CRM customer code, or the Ooredoo account number on an FMS ticket. */
+  customer_code: string;
   product_name: string;
   quantity: number;
   /** Line amount before GST. */
@@ -85,6 +88,7 @@ export class FinanceReportService {
   constructor(
     private prisma: PrismaService,
     private crm: CrmApiClient,
+    private fms: OoredooFmsClient,
   ) {}
 
   async summary() {
@@ -186,9 +190,7 @@ export class FinanceReportService {
         moved_to_new_at: meta.requeued_at ?? null,
         reminders_sent: reminders.length,
         last_reminder_at: lastReminder,
-        next_reminder_at: lastReminder
-          ? new Date(new Date(lastReminder).getTime() + PAYMENT_REMINDER_GAP_MS).toISOString()
-          : null,
+        next_reminder_at: null,
       };
     });
   }
@@ -207,7 +209,12 @@ export class FinanceReportService {
     ];
     const detailsByTicket = new Map<
       string,
-      { category: string; customer_name: string; customer_phone: string }
+      {
+        category: string;
+        customer_name: string;
+        customer_phone: string;
+        customer_code: string;
+      }
     >();
     await Promise.all(
       ticketIds.map(async (ticketId) => {
@@ -233,6 +240,7 @@ export class FinanceReportService {
         customer_name: details?.customer_name ?? '',
         customer_phone:
           details?.customer_phone || this.paymentPhone(payment.metadata),
+        customer_code: details?.customer_code ?? '',
         paid_date: (payment.confirmed_at ?? payment.updated_at).toISOString(),
         issued_by: technician?.name || technician?.email || '',
       };
@@ -254,6 +262,7 @@ export class FinanceReportService {
       'Ticket category',
       'Customer name',
       'Customer phone no',
+      'Customer code',
       'Product name',
       'Quantity',
       'Amount (excl. GST)',
@@ -274,6 +283,7 @@ export class FinanceReportService {
           this.cell(row.ticket_category),
           this.cell(row.customer_name),
           this.cell(row.customer_phone),
+          this.cell(row.customer_code),
           this.cell(row.product_name),
           this.numberCell(row.quantity),
           this.numberCell(row.product_amount),
@@ -290,7 +300,7 @@ export class FinanceReportService {
     const totals = rows.length
       ? `<Row>${[
           this.cell('Total'),
-          ...Array.from({ length: 10 }, () => this.cell('')),
+          ...Array.from({ length: 11 }, () => this.cell('')),
           this.numberCell(sum((row) => row.product_amount)),
           this.numberCell(sum((row) => row.gst_amount)),
           this.numberCell(sum((row) => row.total_amount)),
@@ -480,8 +490,17 @@ ${totals}
     category: string;
     customer_name: string;
     customer_phone: string;
+    customer_code: string;
   }> {
-    const empty = { category: '', customer_name: '', customer_phone: '' };
+    const empty = {
+      category: '',
+      customer_name: '',
+      customer_phone: '',
+      customer_code: '',
+    };
+    if (isFmsTicketId(crmTicketId)) {
+      return this.fmsTicketDetails(crmTicketId, empty);
+    }
     try {
       const result = await this.crm.getServiceRequest(crmTicketId);
       if (!result.ok || !result.data || typeof result.data !== 'object') {
@@ -502,17 +521,70 @@ ${totals}
         category,
         customer_name: customer.name,
         customer_phone: customer.phone,
+        customer_code: customer.code || (await this.contactCode(data.contact)),
       };
     } catch {
       return empty;
     }
   }
 
-  private customerFrom(contact: unknown): { name: string; phone: string } {
+  /** Ooredoo tickets identify the customer by the FMS account number. */
+  private async fmsTicketDetails(
+    ticketId: string,
+    empty: {
+      category: string;
+      customer_name: string;
+      customer_phone: string;
+      customer_code: string;
+    },
+  ) {
+    try {
+      const detail = await this.fms.getTicket(ticketId);
+      return {
+        category: detail.category?.trim() || detail.type?.trim() || '',
+        customer_name: detail.customer_name?.trim() || '',
+        customer_phone: detail.customer_contact?.trim() || '',
+        customer_code: detail.account_number?.trim() || '',
+      };
+    } catch {
+      return empty;
+    }
+  }
+
+  /** The service-request contact usually carries the code; otherwise read the CRM contact. */
+  private async contactCode(contact: unknown): Promise<string> {
+    if (!contact || typeof contact !== 'object') return '';
+    const id = (contact as { id?: unknown }).id;
+    if (typeof id !== 'string' || !id.trim()) return '';
+    try {
+      const result = await this.crm.request('GET', `/contacts/${id}`);
+      if (!result.ok || !result.data || typeof result.data !== 'object') return '';
+      const body = result.data as Record<string, unknown>;
+      const nested =
+        body.data && typeof body.data === 'object'
+          ? (body.data as Record<string, unknown>)
+          : body;
+      return typeof nested.code === 'string' ? nested.code.trim() : '';
+    } catch {
+      return '';
+    }
+  }
+
+  private customerFrom(contact: unknown): {
+    name: string;
+    phone: string;
+    code: string;
+  } {
     if (!contact || typeof contact !== 'object') {
-      return { name: '', phone: '' };
+      return { name: '', phone: '', code: '' };
     }
     const record = contact as Record<string, unknown>;
+    const code =
+      typeof record.code === 'string'
+        ? record.code.trim()
+        : typeof record.code === 'number'
+          ? String(record.code)
+          : '';
     const person = record.person_name;
     const personName =
       person &&
@@ -535,7 +607,7 @@ ${totals}
     ) {
       phone = (phoneValue as { number: string }).number.trim();
     }
-    return { name, phone };
+    return { name, phone, code };
   }
 
   private paymentPhone(metadata: Prisma.JsonValue): string {

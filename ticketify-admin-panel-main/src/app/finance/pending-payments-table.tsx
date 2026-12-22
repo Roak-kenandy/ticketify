@@ -6,6 +6,16 @@ import { toast } from "sonner";
 import { Clock, Loader2, MessageSquareText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState } from "@/components/app/empty-state";
 import { TableSkeletonRows } from "@/components/app/filter-bar";
@@ -29,7 +39,7 @@ export type PendingPayment = {
   next_reminder_at: string | null;
 };
 
-/** Unpaid payment links, with a "Send reminder" SMS button (once an hour per payment). */
+/** Unpaid payment links. Finance can resend the SMS at any time, to the number of whoever will pay. */
 export function PendingPaymentsTable({
   rows,
   loading,
@@ -39,26 +49,31 @@ export function PendingPaymentsTable({
   loading: boolean;
   onChanged: () => void;
 }) {
-  const [sending, setSending] = React.useState<string | null>(null);
+  const [sending, setSending] = React.useState(false);
   const [canRemind, setCanRemind] = React.useState(false);
+  const [draft, setDraft] = React.useState<{ reference: string; phone: string; ticket: string } | null>(null);
   React.useEffect(() => setCanRemind(can("finance_overview", "EDIT")), []);
-  const [, setNow] = React.useState(Date.now());
 
-  React.useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  async function remind(row: PendingPayment) {
-    setSending(row.reference);
+  async function remind() {
+    if (!draft) return;
+    const phone = draft.phone.trim();
+    if (!phone) {
+      toast.error("Enter the mobile number for the payment link.");
+      return;
+    }
+    setSending(true);
     try {
-      await axiosInterceptorInstance.post(`/reports/finance/pending/${encodeURIComponent(row.reference)}/remind`);
-      toast.success(`Reminder sent to ${row.customer_name || "the customer"}`);
+      await axiosInterceptorInstance.post(
+        `/reports/finance/pending/${encodeURIComponent(draft.reference)}/remind`,
+        { payment_phone: phone },
+      );
+      toast.success(`Reminder sent to ${phone}`);
+      setDraft(null);
       onChanged();
     } catch (error) {
       toast.error(apiErrorMessage(error, "Couldn't send the reminder."));
     } finally {
-      setSending(null);
+      setSending(false);
     }
   }
 
@@ -73,26 +88,24 @@ export function PendingPaymentsTable({
   }
 
   return (
-    <Table>
-      <TableHeader>
-        <TableRow className="hover:bg-transparent">
-          <TableHead>Ticket</TableHead>
-          <TableHead>Customer</TableHead>
-          <TableHead className="text-right">Amount</TableHead>
-          <TableHead className="hidden md:table-cell">Link sent</TableHead>
-          <TableHead>Status</TableHead>
-          <TableHead className="hidden lg:table-cell">Issued by</TableHead>
-          <TableHead className="text-right">Reminder</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {loading ? (
-          <TableSkeletonRows columns={7} rows={4} />
-        ) : (
-          rows.map((row) => {
-            const waitUntil = row.next_reminder_at ? new Date(row.next_reminder_at).getTime() : 0;
-            const coolingDown = waitUntil > Date.now();
-            return (
+    <>
+      <Table>
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead>Ticket</TableHead>
+            <TableHead>Customer</TableHead>
+            <TableHead className="text-right">Amount</TableHead>
+            <TableHead className="hidden md:table-cell">Link sent</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead className="hidden lg:table-cell">Issued by</TableHead>
+            <TableHead className="text-right">Reminder</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {loading ? (
+            <TableSkeletonRows columns={7} rows={4} />
+          ) : (
+            rows.map((row) => (
               <TableRow key={row.reference}>
                 <TableCell>
                   <div className="font-medium tabular-nums">{row.ticket_no || "—"}</div>
@@ -120,20 +133,21 @@ export function PendingPaymentsTable({
                 <TableCell className="hidden text-muted-foreground lg:table-cell">{row.issued_by || "—"}</TableCell>
                 <TableCell className="text-right">
                   {canRemind && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={sending !== null || coolingDown}
-                    onClick={() => void remind(row)}
-                    title={coolingDown ? `Next reminder possible ${moment(waitUntil).fromNow()}` : undefined}
-                  >
-                    {sending === row.reference ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={sending}
+                      onClick={() =>
+                        setDraft({
+                          reference: row.reference,
+                          phone: row.customer_phone || "",
+                          ticket: row.ticket_no || row.invoice_no,
+                        })
+                      }
+                    >
                       <MessageSquareText className="h-4 w-4" />
-                    )}
-                    {coolingDown ? `Again ${moment(waitUntil).fromNow()}` : "Send reminder"}
-                  </Button>
+                      Send reminder
+                    </Button>
                   )}
                   {row.reminders_sent > 0 && row.last_reminder_at && (
                     <div className="mt-1 text-xs text-muted-foreground">
@@ -142,10 +156,43 @@ export function PendingPaymentsTable({
                   )}
                 </TableCell>
               </TableRow>
-            );
-          })
-        )}
-      </TableBody>
-    </Table>
+            ))
+          )}
+        </TableBody>
+      </Table>
+
+      <Dialog open={draft !== null} onOpenChange={(open) => !open && !sending && setDraft(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Send payment reminder</DialogTitle>
+            <DialogDescription>
+              The pay link for {draft?.ticket || "this ticket"} goes to this mobile. Change the number if someone else is paying.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="reminder-phone">Mobile number</Label>
+            <Input
+              id="reminder-phone"
+              value={draft?.phone ?? ""}
+              onChange={(event) =>
+                setDraft((current) => (current ? { ...current, phone: event.target.value } : current))
+              }
+              inputMode="tel"
+              autoComplete="tel"
+              maxLength={20}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDraft(null)} disabled={sending}>
+              Cancel
+            </Button>
+            <Button onClick={() => void remind()} disabled={sending}>
+              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              Send SMS
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

@@ -89,7 +89,8 @@ export type ProvisioningAction =
   | 'ONT_REPLACEMENT'
   | 'RELOCATION'
   | 'SIGNAL_CHECK'
-  | 'RE_PROVISION';
+  | 'RE_PROVISION'
+  | 'HM_PHASE_2';
 
 export type ProvisioningStatus =
   | 'VALIDATING'
@@ -249,6 +250,8 @@ export type ProvisioningContext = {
       phone: string | null;
       city_id: string | null;
     };
+    /** CRM device custom field key "code". Medianet tickets only. */
+    device_codes?: string[];
   };
   range: {min_dbm: number; max_dbm: number};
   status: {code: string; label: string};

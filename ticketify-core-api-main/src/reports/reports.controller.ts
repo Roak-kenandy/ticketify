@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   Header,
@@ -9,6 +10,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { TicketPaymentService } from 'src/payments/ticket-payment.service';
@@ -18,6 +20,13 @@ import { FinanceReportService } from './finance-report.service';
 import { MasterReportService } from './master-report.service';
 import { Access } from 'src/auth/access/access';
 import { FINANCE_PENDING, FINANCE_REMIND, FINANCE_SUMMARY, MASTER_REPORT, PAYMENTS_REPORT, REPORT_FILTERS, TICKET_AGING } from 'src/auth/access/requirements';
+
+class RemindPaymentDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  payment_phone?: string;
+}
 
 @Controller('reports')
 export class ReportsController {
@@ -48,9 +57,14 @@ export class ReportsController {
   @Post('finance/pending/:reference/remind')
   remindPendingPayment(
     @Param('reference') reference: string,
+    @Body() body: RemindPaymentDto,
     @Req() req: { user: { id: string } },
   ) {
-    return this.payments.sendPaymentReminder(reference, req.user.id);
+    return this.payments.sendPaymentReminder(
+      reference,
+      req.user.id,
+      body.payment_phone,
+    );
   }
 
   @UseGuards(JwtGuard)

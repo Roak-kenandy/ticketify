@@ -14,6 +14,8 @@ import {
 import { revokeAlreadyGone } from 'src/infrastructure/inca/live/inca-live.mappers';
 import {
   classifySignal,
+  HM_PHASE_2_OLT_ID,
+  HM_PHASE_2_OLT_NAME,
   OpticalRange,
   SignalResult,
 } from './provisioning-policy';
@@ -165,6 +167,8 @@ export class ProvisioningRunner {
           return await this.signalCheck(input);
         case 'RE_PROVISION':
           return await this.reProvision(input);
+        case 'HM_PHASE_2':
+          return await this.hmPhase2(input);
       }
     } catch (error) {
       if (error instanceof StageFailure) throw error;
@@ -363,6 +367,99 @@ export class ProvisioningRunner {
         pppoe_verified: pppoe ? true : live.pppoe_enabled,
         pppoe_required: Boolean(pppoe),
       }),
+      ont_serial: serial,
+      old_ont_serial: null,
+      installs_ont: true,
+    };
+  }
+
+  /** Register the ONT on OLT-HM-PHS2, then add the terminal node. No Todo or optical wait. */
+  private async hmPhase2(input: RunInput): Promise<RunOutcome> {
+    const serial = required(input.ont_serial, 'ONT serial');
+    const node = input.terminal_node;
+    if (!node) this.fail('Enter the terminal node details.');
+    await this.enter('VALIDATING');
+    let device = await this.inca.findDevice(serial);
+    if (device?.terminal_node_id) {
+      const bound = await this.inca.getSubscriber(device.terminal_node_id);
+      if (
+        bound &&
+        bound.client_identifier.trim() === node.client_identity.trim()
+      ) {
+        await this.recorder.step(
+          `ONT ${serial} is already on Terminal Node ${bound.terminal_node_id}; reused`,
+        );
+        return {
+          result: {
+            terminal_node_id: bound.terminal_node_id,
+            ont_serial: serial,
+            olt_id: device.olt_id,
+            connected: bound.connected,
+          },
+          ont_serial: serial,
+          old_ont_serial: null,
+          installs_ont: true,
+        };
+      }
+      this.fail(
+        `ONT ${serial} is already registered to another customer (Terminal Node ${device.terminal_node_id}).`,
+      );
+    }
+    await this.recorder.step('ONT serial and device code validated', {
+      ont_serial: serial,
+      device_code: node.client_identity,
+    });
+
+    await this.enter('REGISTERING_ONT');
+    if (device?.registered) {
+      if (device.olt_id && device.olt_id !== HM_PHASE_2_OLT_ID) {
+        this.fail(
+          `ONT ${serial} is already registered on ${device.olt_name ?? device.olt_id}, not ${HM_PHASE_2_OLT_NAME}.`,
+        );
+      }
+      await this.recorder.step(
+        `ONT ${serial} already registered on ${HM_PHASE_2_OLT_NAME}; reused`,
+      );
+    } else {
+      device = await this.inca.registerOnt({
+        serial,
+        service_area: '',
+        device_type: required(input.device_type, 'Device type'),
+        olt_id: HM_PHASE_2_OLT_ID,
+        olt_name: HM_PHASE_2_OLT_NAME,
+        pon: '',
+      });
+      await this.recorder.step(
+        `ONT ${serial} registered on ${HM_PHASE_2_OLT_NAME}`,
+      );
+    }
+    const deviceId =
+      device.device_id ?? (await this.inca.findDevice(serial))?.device_id;
+    if (!deviceId) this.fail('INCA did not return the optical device id.');
+
+    await this.enter('APPLYING_CONFIG');
+    const created = await this.inca.addHmPhase2Node({
+      name: node.name,
+      identity: node.client_identity,
+      number: node.number,
+      city_id: node.city_id,
+      new_city: node.new_city,
+      street_id: node.street_id,
+      new_street: node.new_street,
+      optical_device_id: deviceId,
+      serial,
+    });
+    await this.recorder.step(
+      `Terminal Node ${created.terminal_node_id} added for device code ${node.client_identity}`,
+      { terminal_node_id: created.terminal_node_id },
+    );
+    return {
+      result: {
+        terminal_node_id: created.terminal_node_id,
+        ont_serial: serial,
+        olt_id: created.olt_id ?? HM_PHASE_2_OLT_ID,
+        connected: created.connected,
+      },
       ont_serial: serial,
       old_ont_serial: null,
       installs_ont: true,

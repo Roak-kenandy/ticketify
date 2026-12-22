@@ -1859,8 +1859,45 @@ Medianet Support Team
     let response = await crm_service_request.json();
 
     response.services = contact_services;
+    response.device_codes = await this.fetchContactDeviceCodes(contact_id);
 
     return response;
+  }
+
+  /** Medianet device codes live on CRM devices as the custom field whose key is "code". */
+  async fetchContactDeviceCodes(contact_id: string): Promise<string[]> {
+    const codes: string[] = [];
+    const seen = new Set<string>();
+    try {
+      for (let page = 1; page <= 10; page++) {
+        const result = await this.crmApi.request<{
+          content?: Array<{
+            custom_fields?: Array<{ key?: string; value?: unknown }>;
+          }>;
+          paging?: { has_more?: boolean };
+        }>(
+          'GET',
+          `/devices?contact_id=${encodeURIComponent(contact_id)}&include_custom_fields=true&size=50&page=${page}`,
+        );
+        if (!result.ok) break;
+        for (const device of result.data?.content ?? []) {
+          for (const field of device.custom_fields ?? []) {
+            if (field?.key !== 'code') continue;
+            const value = String(field.value ?? '').trim();
+            if (!value || seen.has(value)) continue;
+            seen.add(value);
+            codes.push(value);
+          }
+        }
+        if (!result.data?.paging?.has_more) break;
+      }
+    } catch (error) {
+      this.logger.error(
+        'Ticket Service',
+        `CRM device codes failed for contact ${contact_id}: ${error}`,
+      );
+    }
+    return codes;
   }
 
   async fetchContactServices(contact_id: string) {

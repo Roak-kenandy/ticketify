@@ -16,6 +16,8 @@ export type BillingWorkflowView = {
   open_invoice_id: string | null;
   open_invoice_number: string | null;
   pending_payment_reference: string | null;
+  /** Mobile the open pay link was last sent to. */
+  pending_payment_phone: string | null;
   confirmed_receipt_number: string | null;
   can_close_ticket: boolean;
   block_close_reason: string | null;
@@ -140,12 +142,21 @@ export class TicketBillingService {
       open_invoice_id: openInvoice?.id ?? null,
       open_invoice_number: openInvoice?.invoice_number ?? null,
       pending_payment_reference: pendingPayment?.reference ?? null,
+      pending_payment_phone: this.paymentPhone(pendingPayment?.metadata),
       confirmed_receipt_number:
         confirmedPayment?.receipt?.receipt_number ?? null,
       can_close_ticket,
       block_close_reason,
       next_step,
     };
+  }
+
+  private paymentPhone(metadata: unknown): string | null {
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+      return null;
+    }
+    const phone = (metadata as { payment_phone?: unknown }).payment_phone;
+    return typeof phone === 'string' && phone.trim() ? phone.trim() : null;
   }
 
   async assertReadyToClose(crmTicketId: string) {

@@ -29,6 +29,7 @@ export class UnconfiguredIncaClient implements IncaClient {
   detectOnOlt = () => this.fail();
   registerOnt = () => this.fail();
   createSubscriber = () => this.fail();
+  addHmPhase2Node = () => this.fail();
   revokeOnu = () => this.fail();
   addOnu = () => this.fail();
   setPppoe = () => this.fail();

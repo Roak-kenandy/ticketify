@@ -269,7 +269,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     blocks: [
       { type: "p", text: "The actions along the bottom depend on the ticket. You see them when you are allowed to edit and the ticket is in the right state." },
       { type: "list", items: [
-        "Call dials the customer number on the ticket.",
+        "Call dials the customer number on the ticket. On a Medianet ticket, Device code is the code on the customer's CRM device.",
         "Schedule sets a visit on a Medianet ticket.",
         "INCA changes the customer's service. Read How INCA works before you start one. Recommended is the action for this job.",
         "Inventory records materials you fitted from your own stock. It is not the customer's bill.",
@@ -304,6 +304,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         "Relocation moves the terminal node to the new address and keeps the package and PPPoE. Detect at the destination decides whether the same ONT stays or a new one is added on the new OLT.",
         "Signal check only reads the optical level. It does not register, replace, or move a service. Use it on the ticket when you need a before-and-after reading. Use the Signal check page when you only need a level and you are not changing the service.",
         "Re-provision searches the ONT already on the customer and shows the terminal node, package, and PPPoE. Start re-registers that device in INCA, waits until Todo is clear, then shows the optical level. It does not install a new ONT. Off a ticket, open Service Tools in the field menu and choose Re-provision.",
+        "HM Phase 2 is on Medianet and Ooredoo tickets. Register the ONT on OLT-HM-PHS2, choose the device type, and add the terminal node. The identity and number are the device code. It does not set a package, PPPoE, or wait for optical info.",
       ] },
       { type: "h", text: "What you do" },
       { type: "steps", items: [
@@ -384,7 +385,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         "Check the customer mobile. The pay-link SMS goes to that number. If you change it, tick send to this number instead of the contact number.",
         "Review invoice. Read each line, the GST, and the total due.",
         "Create invoice and send pay link. The customer receives an SMS with the charges and a secure pay link.",
-        "Leave the screen on Waiting for payment. The customer pays from the link. Use Check payment status if you need to look now. Use Resend SMS link if they did not get it.",
+        "Leave the screen on Waiting for payment. The customer pays from the link. Use Check payment status if you need to look now. To send the link again, check the mobile number, change it if someone else is paying, then use Resend SMS link.",
         "Payment received means Bank of Maldives confirmed it. You can finish and close, or create another payment on the same ticket.",
       ] },
       { type: "h", text: "What you do not do" },
@@ -649,7 +650,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
   screenArticle("provisioning-log", "Provisioning log", "provisioning", "provisioning_log", "The office record of INCA runs started from a ticket.", [
     { type: "p", text: "A technician starts provisioning from INCA on an in-progress ticket. This screen is the office record: the ticket, the action, the technician, each stage, and the result. Passwords are never stored." },
     { type: "list", items: [
-      "The ticket only offers actions its policy allows. The kinds are New connection, ONT replacement, Relocation, Signal check, and Re-provision.",
+      "The ticket only offers actions its policy allows. The kinds are New connection, ONT replacement, Relocation, Signal check, Re-provision, and HM Phase 2.",
       "A new connection registers the ONT, creates the terminal node when it is missing, attaches the ONU, assigns the package, sets Connected, and reads optical info.",
       "A replacement swaps the ONT and keeps the service. A relocation moves the terminal node and keeps the package and PPPoE. Signal check reads the level.",
       "Stages you will see include validating, registering the ONT, applying the terminal node and package, waiting for an INCA todo, verifying optical info, then succeeded or failed.",

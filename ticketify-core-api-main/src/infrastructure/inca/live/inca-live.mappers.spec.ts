@@ -8,6 +8,7 @@ import {
   mapStatusPoints,
   mapTodos,
   mapTr069,
+  hmPhase2NodeBody,
   matchDeviceType,
   parseLoginResponse,
   revokeAlreadyGone,
@@ -358,5 +359,29 @@ describe('INCA live mappers', () => {
       { label: 'WAN3 IP', value: '10.20.21.47' },
       { label: 'WAN3 MAC', value: '3C:05:8E:D3:CE:30' },
     ]);
+  });
+
+  it('posts the HM Phase 2 simplified terminal node body', () => {
+    expect(
+      hmPhase2NodeBody({
+        name: 'Roak Test HM 2',
+        identity: '598388',
+        number: '598388',
+        city_id: '47',
+        street_id: '4183',
+        optical_device_id: '71973',
+      }),
+    ).toMatchObject({
+      name: 'Roak Test HM 2',
+      identity: '598388',
+      number: '598388',
+      cityId: '47',
+      streetId: '4183',
+      opticalDeviceId: '71973',
+      connected: true,
+      ftth: true,
+      isPppoe: false,
+      packageId: null,
+    });
   });
 });

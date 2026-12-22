@@ -748,6 +748,7 @@ export class OoredooTicketsService {
       open_invoice_id: null,
       open_invoice_number: null,
       pending_payment_reference: null,
+      pending_payment_phone: null,
       confirmed_receipt_number: null,
       can_close_ticket: true,
       block_close_reason: null,

@@ -5,6 +5,7 @@ import {
   IncaCreateSubscriber,
   IncaDetection,
   IncaDevice,
+  IncaHmPhase2Node,
   IncaLocationInput,
   IncaLookupPurpose,
   IncaOpticalInfo,
@@ -237,9 +238,45 @@ export class DummyIncaClient implements IncaClient {
       olt_id: input.olt_id,
       pon: input.pon,
       terminal_node_id: null,
+      device_id: String(this.devices.size + 1),
     };
     this.devices.set(input.serial, device);
     return { ...device };
+  }
+
+  async addHmPhase2Node(input: IncaHmPhase2Node) {
+    await this.call(1.5);
+    const existing = [...this.subscribers.values()].find((sub) =>
+      sub.onu_serials.includes(input.serial),
+    );
+    if (existing) {
+      if (existing.client_identifier === input.identity) return { ...existing };
+      throw new IncaRejectedError(
+        `ONT ${input.serial} is already on Terminal Node ${existing.terminal_node_id}`,
+      );
+    }
+    const device = this.devices.get(input.serial);
+    if (!device?.registered) {
+      throw new IncaRejectedError('ONU is not registered');
+    }
+    const terminalNodeId = `TN-${randomBytes(3).toString('hex').toUpperCase()}`;
+    const sub: IncaSubscriber = {
+      terminal_node_id: terminalNodeId,
+      client_identifier: input.identity,
+      name: input.name,
+      address: input.number,
+      service_area: '',
+      package: '',
+      pppoe_username: '',
+      pppoe_enabled: false,
+      connected: true,
+      onu_serials: [input.serial],
+      olt_id: device.olt_id,
+      pon: device.pon,
+    };
+    device.terminal_node_id = terminalNodeId;
+    this.subscribers.set(terminalNodeId, sub);
+    return { ...sub };
   }
 
   async createSubscriber(input: IncaCreateSubscriber) {

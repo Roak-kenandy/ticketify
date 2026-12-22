@@ -22,6 +22,7 @@ const ALL_ACTIONS: ProvisioningAction[] = [
   'RELOCATION',
   'SIGNAL_CHECK',
   'RE_PROVISION',
+  'HM_PHASE_2',
 ];
 
 const RECOMMENDED_BY_CATEGORY: Record<
@@ -96,4 +97,9 @@ export const ACTION_LABELS: Record<ProvisioningAction, string> = {
   RELOCATION: 'Relocation',
   SIGNAL_CHECK: 'Signal check',
   RE_PROVISION: 'Re-provision',
+  HM_PHASE_2: 'HM Phase 2',
 };
+
+/** INCA OLT used by HM Phase 2 registration. */
+export const HM_PHASE_2_OLT_ID = '41';
+export const HM_PHASE_2_OLT_NAME = 'OLT-HM-PHS2';

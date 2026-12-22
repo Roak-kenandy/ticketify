@@ -32,6 +32,7 @@ type FinanceRow = {
   ticket_category: string;
   customer_name: string;
   customer_phone: string;
+  customer_code: string;
   product_name: string;
   quantity: number;
   product_amount: string;
@@ -261,6 +262,7 @@ export default function FinanceReportsPage() {
                   <TableHead>Category</TableHead>
                   <TableHead>Customer</TableHead>
                   <TableHead>Phone</TableHead>
+                  <TableHead>Customer code</TableHead>
                   <TableHead>Item</TableHead>
                   <TableHead className="text-right">Qty</TableHead>
                   <TableHead className="text-right">Amount</TableHead>
@@ -271,7 +273,7 @@ export default function FinanceReportsPage() {
               </TableHeader>
               <TableBody>
                 {loading ? (
-                  <TableSkeletonRows columns={15} rows={8} />
+                  <TableSkeletonRows columns={16} rows={8} />
                 ) : (
                   pageRows.map((row, index) => (
                     <TableRow key={`${row.receipt_no || row.invoice_no}-${row.product_name}-${index}`}>
@@ -290,6 +292,7 @@ export default function FinanceReportsPage() {
                       <TableCell className="whitespace-nowrap">{row.ticket_category || "—"}</TableCell>
                       <TableCell className="whitespace-nowrap">{row.customer_name || "—"}</TableCell>
                       <TableCell className="tabular-nums">{row.customer_phone || "—"}</TableCell>
+                      <TableCell className="whitespace-nowrap font-mono text-xs">{row.customer_code || "—"}</TableCell>
                       <TableCell className="whitespace-nowrap">{row.product_name || "—"}</TableCell>
                       <TableCell className="text-right tabular-nums">{row.quantity ?? 1}</TableCell>
                       <TableCell className="whitespace-nowrap text-right tabular-nums">

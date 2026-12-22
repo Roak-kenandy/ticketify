@@ -251,6 +251,7 @@ export default function ProvisioningLogPage() {
               <SelectItem value="RELOCATION">Relocation</SelectItem>
               <SelectItem value="SIGNAL_CHECK">Signal check</SelectItem>
               <SelectItem value="RE_PROVISION">Re-provision</SelectItem>
+              <SelectItem value="HM_PHASE_2">HM Phase 2</SelectItem>
             </SelectContent>
           </Select>
         </FilterField>

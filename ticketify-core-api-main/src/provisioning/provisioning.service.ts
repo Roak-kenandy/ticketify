@@ -194,7 +194,8 @@ export class ProvisioningService implements OnModuleInit {
     };
     const needsCities =
       policy.actions.includes('NEW_CONNECTION') ||
-      policy.actions.includes('RELOCATION');
+      policy.actions.includes('RELOCATION') ||
+      policy.actions.includes('HM_PHASE_2');
     try {
       const [areas, devices, packages, cities, found] = await Promise.all([
         this.inca.serviceAreas(),
@@ -221,12 +222,15 @@ export class ProvisioningService implements OnModuleInit {
       incaError =
         error instanceof Error ? error.message : 'INCA is unavailable';
     }
-    const [transactions, crmIdentity] = await Promise.all([
+    const [transactions, crmIdentity, deviceCodes] = await Promise.all([
       this.listForTicket(crmTicketId),
       policy.actions.includes('NEW_CONNECTION') &&
       snapshot.source !== 'OOREDOO'
         ? this.contactSync.identity(snapshot.contact_id ?? null)
         : null,
+      snapshot.source !== 'OOREDOO'
+        ? this.snapshots.deviceCodes(snapshot.contact_id ?? null)
+        : Promise.resolve([] as string[]),
     ]);
     const digits = (snapshot.sr_number ?? '').replace(/\D/g, '');
     const pppoe = await this.suggestedPppoe(snapshot, digits);
@@ -271,6 +275,7 @@ export class ProvisioningService implements OnModuleInit {
                 city.label === this.matchArea(options.cities, snapshot.area),
             )?.code ?? null,
         },
+        device_codes: deviceCodes,
       },
       range: this.range(),
       status: this.ticketStatus(policy, transactions, available),
@@ -481,6 +486,7 @@ export class ProvisioningService implements OnModuleInit {
     const installsOnt =
       dto.action === 'NEW_CONNECTION' ||
       dto.action === 'ONT_REPLACEMENT' ||
+      dto.action === 'HM_PHASE_2' ||
       (dto.action === 'RELOCATION' && input.new_ont);
     if (
       installsOnt &&
@@ -1030,7 +1036,12 @@ export class ProvisioningService implements OnModuleInit {
     result: Record<string, unknown>,
     step: (message: string) => Promise<void>,
   ) {
-    if (input.action === 'SIGNAL_CHECK' || input.action === 'RE_PROVISION') return;
+    if (
+      input.action === 'SIGNAL_CHECK' ||
+      input.action === 'RE_PROVISION' ||
+      input.action === 'HM_PHASE_2'
+    )
+      return;
     try {
       const snapshot = await this.snapshots.get(txn.crm_ticket_id);
       // FMS tickets have no CRM contact — skip Medianet CRM writes.
@@ -1498,7 +1509,9 @@ export class ProvisioningService implements OnModuleInit {
       confirmed_olt_id: text(dto.confirmed_olt_id),
       confirmed_pon: text(dto.confirmed_pon),
       terminal_node:
-        dto.action === 'NEW_CONNECTION' ? this.terminalNodeInput(dto) : null,
+        dto.action === 'NEW_CONNECTION' || dto.action === 'HM_PHASE_2'
+          ? this.terminalNodeInput(dto)
+          : null,
       location:
         dto.action === 'RELOCATION' ? this.locationInput(dto.location) : null,
     };
@@ -1540,6 +1553,16 @@ export class ProvisioningService implements OnModuleInit {
         break;
       case 'RE_PROVISION':
         need(input.ont_serial, 'ONT serial');
+        break;
+      case 'HM_PHASE_2':
+        need(input.ont_serial, 'ONT serial');
+        need(input.device_type, 'device type');
+        need(input.terminal_node?.number, 'device code');
+        need(input.terminal_node?.city_id || input.terminal_node?.new_city, 'city');
+        need(
+          input.terminal_node?.street_id || input.terminal_node?.new_street,
+          'street',
+        );
         break;
     }
     if (missing.length) {
