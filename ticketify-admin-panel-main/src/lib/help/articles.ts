@@ -476,14 +476,16 @@ export const HELP_ARTICLES: HelpArticle[] = [
     ],
   }),
 
-  screenArticle("master-report", "Master report", "reports", "master_report", "Export service requests for Malé, Hulhumalé, and Transport.", [
+  screenArticle("master-report", "Master report", "reports", "master_report", "Export Medianet service requests and Ooredoo tickets.", [
     { type: "steps", items: [
       "Open Master report.",
+      "Choose Medianet or Ooredoo. Medianet is the CRM service requests. Ooredoo is the FMS tickets.",
       "Set From and To. To cannot be before From.",
       "Choose the area and the ticket type, then apply the filters.",
       "Use the quick search to narrow the rows already loaded.",
       "Export to Excel when the table has rows. The file is for use outside mPro. Exporting does not change tickets.",
     ] },
+    { type: "p", text: "Ooredoo uses the FMS ticket list: ticket number, account, status, queue, category, assignee, and dates." },
   ], ["ticket-aging"]),
 
   screenArticle("ticket-aging", "Ticket aging", "reports", "ticket_aging", "How long open tickets have been waiting.", [
@@ -517,7 +519,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
   ], ["finance", "field-ticket"]),
 
   screenArticle("consumption", "Consumption", "inventory", "inventory_consumption", "Materials recorded on service requests.", [
-    { type: "p", text: "Consumption is the history of items technicians posted on tickets. It is not Stock & hand-outs. Stock is what people hold. Consumption is what was used." },
+    { type: "p", text: "Consumption is the history of items technicians posted on tickets. It is not Stock & hand-outs. Stock is what people hold. Consumption is what was used. Customer ID is the CRM customer code on a Medianet ticket, and the Ooredoo account number on an Ooredoo ticket. An Ooredoo SR is the FMS ticket id." },
     { type: "steps", items: [
       "Open Consumption.",
       "Filter by the fields on the page, including service type, INCA action, area, and status.",

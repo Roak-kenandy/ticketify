@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, ProvisioningAction } from '@prisma/client';
 import { PrismaService } from 'src/infrastructure/config/prisma/prisma.service';
+import { CrmApiClient } from 'src/infrastructure/crm/crm-api.client';
+import { OoredooFmsClient } from 'src/infrastructure/ooredoo-fms/ooredoo-fms.client';
+import { isFmsTicketId } from 'src/infrastructure/ooredoo-fms/ooredoo-fms.types';
 import { ACTION_LABELS } from 'src/provisioning/provisioning-policy';
 import { effectiveQuantity } from './ticket-inventory.service';
 import {
@@ -48,6 +51,8 @@ export type InventoryReportRow = {
   inca_actions: string | null;
   area: string | null;
   customer_name: string | null;
+  /** CRM customer code, or the Ooredoo account number on an FMS ticket. */
+  customer_id: string | null;
   remarks: string | null;
   status: 'Posted' | 'Adjusted' | 'Reversed';
   adjustment_note: string | null;
@@ -87,10 +92,13 @@ export type InventorySummary = {
 };
 
 const MAX_ROWS = 10_000;
+const CUSTOMER_ID_TTL_MS = 5 * 60_000;
+const CUSTOMER_ID_CONCURRENCY = 6;
 
 const COLUMNS: ReportColumn<InventoryReportRow>[] = [
   { header: 'Date / time', value: (row) => displayDate(row.posted_at) },
   { header: 'SR ID', value: (row) => row.sr_number ?? row.crm_ticket_id },
+  { header: 'Customer ID', value: (row) => row.customer_id },
   { header: 'Technician', value: (row) => row.technician_name },
   { header: 'Department', value: (row) => row.department },
   { header: 'Item code', value: (row) => row.item_code },
@@ -109,7 +117,16 @@ const COLUMNS: ReportColumn<InventoryReportRow>[] = [
 
 @Injectable()
 export class InventoryReportService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly customerIdCache = new Map<
+    string,
+    { at: number; value: string }
+  >();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly crm: CrmApiClient,
+    private readonly fms: OoredooFmsClient,
+  ) {}
 
   async list(query: InventoryReportQuery): Promise<InventoryReportRow[]> {
     const lines = await this.prisma.ticketInventoryConsumption.findMany({
@@ -121,9 +138,11 @@ export class InventoryReportService {
         adjustments: { orderBy: { created_at: 'asc' } },
       },
     });
-    const [names, actions] = await Promise.all([
+    const ticketIds = lines.map((line) => line.crm_ticket_id);
+    const [names, actions, customerIds] = await Promise.all([
       this.technicianNames(lines.map((line) => line.technician_user_id)),
-      this.incaActions(lines.map((line) => line.crm_ticket_id)),
+      this.incaActions(ticketIds),
+      this.customerIds(ticketIds),
     ]);
     return lines.map((line) => {
       const last = line.adjustments[line.adjustments.length - 1];
@@ -137,7 +156,7 @@ export class InventoryReportService {
         id: line.id,
         posted_at: line.posted_at,
         crm_ticket_id: line.crm_ticket_id,
-        sr_number: line.sr_number,
+        sr_number: this.reportSr(line.crm_ticket_id, line.sr_number),
         technician_user_id: line.technician_user_id,
         technician_name: names.get(line.technician_user_id) ?? 'Unknown user',
         department: line.department,
@@ -152,6 +171,7 @@ export class InventoryReportService {
         inca_actions: actions.get(line.crm_ticket_id) ?? null,
         area: line.area,
         customer_name: line.customer_name,
+        customer_id: customerIds.get(line.crm_ticket_id) || null,
         remarks: line.remarks,
         status,
         adjustment_note: last ? last.reason : null,
@@ -387,6 +407,113 @@ export class InventoryReportService {
         [...labels].sort().join(', '),
       ]),
     );
+  }
+
+  /** Ooredoo consumption stored the Salesforce id; the report shows the FMS ticket id. */
+  private reportSr(crmTicketId: string, srNumber: string | null): string | null {
+    return isFmsTicketId(crmTicketId) ? crmTicketId : srNumber;
+  }
+
+  private async customerIds(ticketIds: string[]): Promise<Map<string, string>> {
+    const unique = [...new Set(ticketIds)];
+    const found = new Map<string, string>();
+    await this.mapLimit(unique, CUSTOMER_ID_CONCURRENCY, async (ticketId) => {
+      found.set(ticketId, await this.customerId(ticketId));
+    });
+    return found;
+  }
+
+  private async customerId(crmTicketId: string): Promise<string> {
+    const cached = this.customerIdCache.get(crmTicketId);
+    if (cached && Date.now() - cached.at < CUSTOMER_ID_TTL_MS) {
+      return cached.value;
+    }
+    const value = isFmsTicketId(crmTicketId)
+      ? await this.ooredooAccountNumber(crmTicketId)
+      : await this.medianetCustomerCode(crmTicketId);
+    this.customerIdCache.set(crmTicketId, { at: Date.now(), value });
+    return value;
+  }
+
+  private async ooredooAccountNumber(ticketId: string): Promise<string> {
+    try {
+      const detail = await this.fms.getTicket(ticketId);
+      return detail.account_number?.trim() || '';
+    } catch {
+      return '';
+    }
+  }
+
+  private async medianetCustomerCode(crmTicketId: string): Promise<string> {
+    try {
+      const result = await this.crm.getServiceRequest(
+        encodeURIComponent(crmTicketId),
+      );
+      if (!result.ok || !result.data || typeof result.data !== 'object') {
+        return '';
+      }
+      const data = this.serviceRequestBody(result.data);
+      const contact = data.contact;
+      return this.contactCode(contact) || (await this.fetchContactCode(contact));
+    } catch {
+      return '';
+    }
+  }
+
+  private contactCode(contact: unknown): string {
+    if (!contact || typeof contact !== 'object') return '';
+    const code = (contact as { code?: unknown }).code;
+    if (typeof code === 'string') return code.trim();
+    if (typeof code === 'number' && Number.isFinite(code)) return String(code);
+    return '';
+  }
+
+  private async fetchContactCode(contact: unknown): Promise<string> {
+    if (!contact || typeof contact !== 'object') return '';
+    const id = (contact as { id?: unknown }).id;
+    if (typeof id !== 'string' || !id.trim()) return '';
+    try {
+      const result = await this.crm.request('GET', `/contacts/${id}`);
+      if (!result.ok || !result.data || typeof result.data !== 'object') {
+        return '';
+      }
+      const body = result.data as Record<string, unknown>;
+      const nested =
+        body.data && typeof body.data === 'object'
+          ? (body.data as Record<string, unknown>)
+          : body;
+      return this.contactCode(nested);
+    } catch {
+      return '';
+    }
+  }
+
+  private serviceRequestBody(data: object): Record<string, unknown> {
+    const body = data as Record<string, unknown>;
+    const nested = body.data ?? body.service_request ?? body.content;
+    if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+      return nested as Record<string, unknown>;
+    }
+    return body;
+  }
+
+  private async mapLimit<T>(
+    items: T[],
+    limit: number,
+    fn: (item: T) => Promise<void>,
+  ): Promise<void> {
+    let index = 0;
+    const workers = Array.from(
+      { length: Math.min(limit, items.length) },
+      async () => {
+        while (index < items.length) {
+          const current = items[index];
+          index += 1;
+          await fn(current);
+        }
+      },
+    );
+    await Promise.all(workers);
   }
 
   private async technicianNames(ids: string[]): Promise<Map<string, string>> {

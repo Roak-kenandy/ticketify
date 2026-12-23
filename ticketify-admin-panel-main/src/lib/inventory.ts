@@ -19,6 +19,7 @@ export type InventoryReportRow = {
   inca_actions: string | null;
   area: string | null;
   customer_name: string | null;
+  customer_id: string | null;
   remarks: string | null;
   status: InventoryRowStatus;
   adjustment_note: string | null;

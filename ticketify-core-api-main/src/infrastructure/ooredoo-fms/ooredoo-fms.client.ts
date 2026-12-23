@@ -570,6 +570,7 @@ export class OoredooFmsClient implements OnModuleInit, OnModuleDestroy {
       customer_name: account,
       description: subCategory || category,
       created_at: created,
+      updated_at: text[8] || null,
       priority: statusRaw || null,
       category,
       sub_category: subCategory,

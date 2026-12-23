@@ -514,6 +514,7 @@ export default function InventoryConsumptionPage() {
                 <TableRow className="hover:bg-transparent">
                   <TableHead>Date</TableHead>
                   <TableHead>SR</TableHead>
+                  <TableHead>Customer ID</TableHead>
                   <TableHead>Technician</TableHead>
                   <TableHead>Department</TableHead>
                   <TableHead>Item</TableHead>
@@ -529,7 +530,7 @@ export default function InventoryConsumptionPage() {
               </TableHeader>
               <TableBody>
                 {loading ? (
-                  <TableSkeletonRows columns={11} rows={8} />
+                  <TableSkeletonRows columns={12} rows={8} />
                 ) : (
                   pageRows.map((row) => (
                     <TableRow
@@ -543,6 +544,9 @@ export default function InventoryConsumptionPage() {
                       </TableCell>
                       <TableCell className="whitespace-nowrap font-medium tabular-nums">
                         {row.sr_number ?? "—"}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap font-mono text-xs">
+                        {row.customer_id || "—"}
                       </TableCell>
                       <TableCell className="whitespace-nowrap">
                         {row.technician_name}

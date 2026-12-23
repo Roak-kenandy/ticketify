@@ -204,6 +204,7 @@ describe('Ooredoo FMS DataTables row parse', () => {
       category: 'Fault',
       sub_category: 'LOS blinking (Red)- Fiber',
       assignee_email: 'tech2@medianet.com.mv',
+      updated_at: '2026-11-18 18:42:03',
     });
   });
 

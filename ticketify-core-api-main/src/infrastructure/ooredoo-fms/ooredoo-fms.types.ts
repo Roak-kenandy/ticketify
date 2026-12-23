@@ -27,6 +27,8 @@ export type FmsTicketSummary = {
   customer_name: string | null;
   description: string | null;
   created_at: string | null;
+  /** Last update shown on the FMS ticket list. */
+  updated_at?: string | null;
   priority?: string | null;
   category?: string | null;
   sub_category?: string | null;

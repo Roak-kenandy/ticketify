@@ -18,6 +18,7 @@ import { JwtGuard } from 'src/auth/guard';
 import { ReportsService } from './reports.service';
 import { FinanceReportService } from './finance-report.service';
 import { MasterReportService } from './master-report.service';
+import { OoredooMasterReportService } from './ooredoo-master-report.service';
 import { Access } from 'src/auth/access/access';
 import { FINANCE_PENDING, FINANCE_REMIND, FINANCE_SUMMARY, MASTER_REPORT, PAYMENTS_REPORT, REPORT_FILTERS, TICKET_AGING } from 'src/auth/access/requirements';
 
@@ -34,6 +35,7 @@ export class ReportsController {
     private readonly reportsService: ReportsService,
     private readonly financeReport: FinanceReportService,
     private readonly masterReport: MasterReportService,
+    private readonly ooredooMasterReport: OoredooMasterReportService,
     private readonly payments: TicketPaymentService,
   ) {}
 
@@ -101,6 +103,51 @@ export class ReportsController {
       'attachment; filename="finance-payments.xls"',
     );
     res.send(this.financeReport.toExcel(rows));
+  }
+
+  @UseGuards(JwtGuard)
+  @Access(MASTER_REPORT)
+  @Get('master/ooredoo/tickets/export')
+  async exportOoredooMasterTickets(
+    @Query('startDate') startDate: string,
+    @Query('endDate') endDate: string,
+    @Query('location') location: string,
+    @Query('type') type: string,
+    @Query('ticket_no') ticketNo: string,
+    @Res() res: Response,
+  ) {
+    const rows = await this.ooredooMasterReport.list({
+      startDate,
+      endDate,
+      location,
+      type,
+      ticketNo,
+    });
+    res.setHeader('Content-Type', 'application/vnd.ms-excel; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="ooredoo-tickets.xls"',
+    );
+    res.send(this.ooredooMasterReport.toExcel(rows));
+  }
+
+  @UseGuards(JwtGuard)
+  @Access(MASTER_REPORT)
+  @Get('master/ooredoo/tickets')
+  ooredooMasterTickets(
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
+    @Query('location') location?: string,
+    @Query('type') type?: string,
+    @Query('ticket_no') ticketNo?: string,
+  ) {
+    return this.ooredooMasterReport.list({
+      startDate,
+      endDate,
+      location,
+      type,
+      ticketNo,
+    });
   }
 
   @UseGuards(JwtGuard)

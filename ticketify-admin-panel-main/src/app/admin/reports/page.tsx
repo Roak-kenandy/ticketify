@@ -23,6 +23,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { PageHeader } from "@/components/app/page-header";
+import { Tabs } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/app/empty-state";
 import { FilterBar, FilterField, TableSkeletonRows } from "@/components/app/filter-bar";
 import { Pagination, paginate } from "@/components/app/pagination";
@@ -48,9 +49,12 @@ type MasterRow = {
   ticket_type: string;
   current_assignee: string;
   stb_type: string;
+  serial_number?: string;
   closure_date: string;
   closing_comment: string;
 };
+
+type ReportSource = "medianet" | "ooredoo";
 
 type Filters = {
   location: string;
@@ -76,6 +80,21 @@ const TYPES = [
   { value: "closed", label: "Closed" },
 ];
 
+const OOREDOO_QUEUES = [
+  { value: "all", label: "All queues" },
+  { value: "male", label: "MediaNet Male'" },
+  { value: "hulhumale", label: "Hulhumalé" },
+  { value: "feydhoo", label: "Feydhoo" },
+];
+
+const OOREDOO_TYPES = [
+  { value: "all", label: "All types" },
+  { value: "installation", label: "Installation" },
+  { value: "fault", label: "Fault" },
+  { value: "relocation", label: "Relocation" },
+  { value: "closed", label: "Closed" },
+];
+
 const COLUMNS: { key: keyof MasterRow; label: string; className?: string }[] = [
   { key: "status", label: "Status" },
   { key: "priority", label: "Priority" },
@@ -95,6 +114,18 @@ const COLUMNS: { key: keyof MasterRow; label: string; className?: string }[] = [
   { key: "stb_type", label: "STB / app" },
   { key: "closure_date", label: "Closed on" },
   { key: "closing_comment", label: "Closing comment", className: "max-w-[260px] truncate" },
+];
+
+const OOREDOO_COLUMNS: { key: keyof MasterRow; label: string; className?: string }[] = [
+  { key: "status", label: "Status" },
+  { key: "open_aging", label: "Created" },
+  { key: "closed_aging", label: "Closed aging" },
+  { key: "user_id", label: "Account" },
+  { key: "description", label: "Description", className: "max-w-[260px] truncate" },
+  { key: "team_name", label: "Queue" },
+  { key: "ticket_type", label: "Category" },
+  { key: "current_assignee", label: "Assignee" },
+  { key: "closure_date", label: "Closed on" },
 ];
 
 function isoDate(date: Date) {
@@ -133,6 +164,7 @@ function display(value?: string) {
 }
 
 export default function AdminMasterReportsPage() {
+  const [source, setSource] = React.useState<ReportSource>("medianet");
   const [draft, setDraft] = React.useState<Filters>(defaultFilters);
   const [applied, setApplied] = React.useState<Filters>(defaultFilters);
   const [rows, setRows] = React.useState<MasterRow[]>([]);
@@ -160,7 +192,10 @@ export default function AdminMasterReportsPage() {
     setLoading(true);
     setError("");
     axiosInterceptorInstance
-      .get(`/reports/master/tickets${query}`, { timeout: REPORT_TIMEOUT_MS })
+      .get(
+        `/reports/master/${source === "ooredoo" ? "ooredoo/" : ""}tickets${query}`,
+        { timeout: REPORT_TIMEOUT_MS },
+      )
       .then((response) => {
         if (id === requestId.current) setRows(response.data ?? []);
       })
@@ -173,7 +208,7 @@ export default function AdminMasterReportsPage() {
       .finally(() => {
         if (id === requestId.current) setLoading(false);
       });
-  }, [query]);
+  }, [query, source]);
 
   React.useEffect(() => {
     load();
@@ -209,8 +244,8 @@ export default function AdminMasterReportsPage() {
     setDownloading(true);
     try {
       await downloadFile(
-        `/reports/master/tickets/export${query}`,
-        `master-tickets_${applied.startDate}_${applied.endDate}.xls`,
+        `/reports/master/${source === "ooredoo" ? "ooredoo/" : ""}tickets/export${query}`,
+        `${source === "ooredoo" ? "ooredoo" : "master"}-tickets_${applied.startDate}_${applied.endDate}.xls`,
         "application/vnd.ms-excel",
       );
       toast.success("Report downloaded");
@@ -225,7 +260,13 @@ export default function AdminMasterReportsPage() {
     const needle = quickSearch.trim().toLowerCase();
     if (!needle) return rows;
     return rows.filter((row) =>
-      [row.ticket_no, row.customer_name, row.mobile, row.user_id, row.current_assignee]
+      [
+        row.ticket_no,
+        row.customer_name,
+        row.mobile,
+        row.user_id,
+        row.current_assignee,
+      ]
         .filter(Boolean)
         .some((value) => value.toLowerCase().includes(needle)),
     );
@@ -237,14 +278,32 @@ export default function AdminMasterReportsPage() {
     pageSize,
   );
 
+  const columns = source === "ooredoo" ? OOREDOO_COLUMNS : COLUMNS;
+  const areas = source === "ooredoo" ? OOREDOO_QUEUES : LOCATIONS;
+  const types = source === "ooredoo" ? OOREDOO_TYPES : TYPES;
   const isDefault =
     JSON.stringify(applied) === JSON.stringify(defaultFilters()) && !quickSearch;
+
+  function chooseSource(next: ReportSource) {
+    if (next === source) return;
+    const filters = defaultFilters();
+    setSource(next);
+    setDraft(filters);
+    setApplied(filters);
+    setQuickSearch("");
+    setPage(1);
+    setRows([]);
+  }
 
   return (
     <>
       <PageHeader
         title="Master report"
-        description="Service requests across Malé Access, Hulhumalé Access and the Transport network."
+        description={
+          source === "ooredoo"
+            ? "Ooredoo FMS tickets: number, account, status, queue, category, assignee, and dates."
+            : "Medianet service requests across Malé Access, Hulhumalé Access and the Transport network."
+        }
         actions={
           <Button onClick={download} disabled={downloading || loading || rows.length === 0}>
             {downloading ? (
@@ -255,6 +314,17 @@ export default function AdminMasterReportsPage() {
             Export to Excel
           </Button>
         }
+      />
+
+      <Tabs
+        label="Report source"
+        className="max-w-md"
+        items={[
+          { value: "medianet", label: "Medianet" },
+          { value: "ooredoo", label: "Ooredoo" },
+        ]}
+        value={source}
+        onValueChange={chooseSource}
       />
 
       <FilterBar onSubmit={apply}>
@@ -280,16 +350,16 @@ export default function AdminMasterReportsPage() {
             aria-invalid={Boolean(dateError)}
           />
         </FilterField>
-        <FilterField label="Area">
+        <FilterField label={source === "ooredoo" ? "Queue" : "Area"}>
           <Select
             value={draft.location}
             onValueChange={(value) => setDraft((prev) => ({ ...prev, location: value }))}
           >
-            <SelectTrigger className="w-56" aria-label="Area">
+            <SelectTrigger className="w-56" aria-label={source === "ooredoo" ? "Queue" : "Area"}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {LOCATIONS.map((item) => (
+              {areas.map((item) => (
                 <SelectItem key={item.value} value={item.value}>
                   {item.label}
                 </SelectItem>
@@ -306,7 +376,7 @@ export default function AdminMasterReportsPage() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {TYPES.map((item) => (
+              {types.map((item) => (
                 <SelectItem key={item.value} value={item.value}>
                   {item.label}
                 </SelectItem>
@@ -338,7 +408,11 @@ export default function AdminMasterReportsPage() {
                 setQuickSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Find ticket, customer or mobile"
+              placeholder={
+                source === "ooredoo"
+                  ? "Find ticket, account or assignee"
+                  : "Find ticket, customer or mobile"
+              }
               className="h-8 pl-9"
               aria-label="Search within results"
             />
@@ -368,7 +442,9 @@ export default function AdminMasterReportsPage() {
             title={quickSearch ? "Nothing matches that search" : "No tickets in this range"}
             description={
               quickSearch
-                ? "Try a different ticket number, name or phone."
+                ? source === "ooredoo"
+                  ? "Try a different ticket number, account or assignee."
+                  : "Try a different ticket number, name or phone."
                 : "Widen the date range or choose a different area or type."
             }
             action={
@@ -384,22 +460,24 @@ export default function AdminMasterReportsPage() {
             <Table containerClassName="max-h-[calc(100dvh-360px)] min-h-[320px]">
               <TableHeader sticky>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="sticky left-0 z-20 bg-muted">Service request</TableHead>
-                  {COLUMNS.map((column) => (
+                  <TableHead className="sticky left-0 z-20 bg-muted">
+                    {source === "ooredoo" ? "Ticket" : "Service request"}
+                  </TableHead>
+                  {columns.map((column) => (
                     <TableHead key={column.key}>{column.label}</TableHead>
                   ))}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {loading ? (
-                  <TableSkeletonRows columns={COLUMNS.length + 1} rows={8} />
+                  <TableSkeletonRows columns={columns.length + 1} rows={8} />
                 ) : (
                   pageRows.map((row, index) => (
                     <TableRow key={`${row.ticket_no}-${index}`} className="group">
                       <TableCell className="sticky left-0 z-[1] bg-card font-medium tabular-nums shadow-[1px_0_0_0_hsl(var(--border))] group-hover:bg-muted">
                         {display(row.ticket_no)}
                       </TableCell>
-                      {COLUMNS.map((column) => {
+                      {columns.map((column) => {
                         const value = row[column.key];
                         if (column.key === "status" && value?.trim()) {
                           return (
