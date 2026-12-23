@@ -63,6 +63,7 @@ import { Pagination, paginate } from "@/components/app/pagination";
 import { StatCard } from "@/components/app/stat-card";
 import { MultiSelect } from "@/components/app/multi-select";
 import axiosInterceptorInstance, {
+  REPORT_TIMEOUT_MS,
   apiErrorMessage,
 } from "@/lib/axios-interceptor";
 import { buildQuery, downloadFile } from "@/lib/download";
@@ -124,7 +125,7 @@ export default function InventoryConsumptionPage() {
   const [rows, setRows] = React.useState<InventoryReportRow[]>([]);
   const [summary, setSummary] = React.useState<InventorySummary | null>(null);
   const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState(false);
+  const [error, setError] = React.useState("");
   const [downloading, setDownloading] = React.useState<"csv" | "xls" | null>(
     null,
   );
@@ -161,16 +162,19 @@ export default function InventoryConsumptionPage() {
 
   const load = React.useCallback(() => {
     setLoading(true);
-    setError(false);
+    setError("");
     axiosInterceptorInstance
       .get<{ rows: InventoryReportRow[]; summary: InventorySummary }>(
         `/inventory/report${query}`,
+        { timeout: REPORT_TIMEOUT_MS },
       )
       .then((response) => {
         setRows(response.data.rows ?? []);
         setSummary(response.data.summary ?? null);
       })
-      .catch(() => setError(true))
+      .catch((err) => {
+        setError(apiErrorMessage(err, "The inventory service didn't respond."));
+      })
       .finally(() => setLoading(false));
   }, [query]);
 
@@ -486,7 +490,7 @@ export default function InventoryConsumptionPage() {
           <EmptyState
             variant="error"
             title="Couldn't load inventory consumption"
-            description="The inventory service didn't respond."
+            description={error}
             action={<Button onClick={load}>Try again</Button>}
           />
         ) : !loading && rows.length === 0 ? (

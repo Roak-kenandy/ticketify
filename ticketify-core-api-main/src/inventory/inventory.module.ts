@@ -4,6 +4,7 @@ import { CrmApiModule } from 'src/infrastructure/crm/crm-api.module';
 import { OoredooFmsModule } from 'src/infrastructure/ooredoo-fms/ooredoo-fms.module';
 import { InventoryController } from './inventory.controller';
 import { InventoryItemsService } from './inventory-items.service';
+import { InventoryCustomerIdBackfillService } from './inventory-customer-id.backfill';
 import { InventoryReportService } from './inventory-report.service';
 import { TicketInventoryService } from './ticket-inventory.service';
 import { TicketSnapshotService } from './ticket-snapshot.service';
@@ -18,6 +19,7 @@ import { StockRequestService } from './stock-request.service';
     InventoryItemsService,
     TicketInventoryService,
     InventoryReportService,
+    InventoryCustomerIdBackfillService,
     TicketSnapshotService,
     TechnicianStockService,
     StockReportService,

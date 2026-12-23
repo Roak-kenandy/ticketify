@@ -70,6 +70,7 @@ function build(
             created.push(data);
             return { id: `line-${created.length}` };
           }),
+          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         },
       }),
     ),
@@ -87,6 +88,7 @@ function build(
       service_type: 'Fault',
       area: "Male'",
     }),
+    customerId: jest.fn().mockResolvedValue('746700'),
   };
   const access = { canAccess: jest.fn().mockResolvedValue(true) };
   const audit = { log: jest.fn().mockResolvedValue(true) };
@@ -136,6 +138,7 @@ describe('TicketInventoryService', () => {
     expect(created[0].uom).toBe('Meter');
     expect(created[1].serial_number).toBe('485754430001ABCD');
     expect(created[1].sr_number).toBe('SR-100');
+    expect(created[0].customer_id).toBe('746700');
   });
 
   it('draws technician lines from issued stock and marks the ONT installed', async () => {

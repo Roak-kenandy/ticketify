@@ -201,6 +201,7 @@ export class TicketInventoryService {
 
     const prepared = await this.prepareLines(crmTicketId, lines);
     const snapshot = await this.snapshots.get(crmTicketId);
+    const customerId = await this.snapshots.customerId(snapshot);
     const fromIssuedStock = !this.isInventoryTeam(actor);
 
     try {
@@ -258,6 +259,7 @@ export class TicketInventoryService {
               service_type: snapshot.service_type,
               area: snapshot.area,
               customer_name: snapshot.customer_name,
+              customer_id: customerId,
               provisioning_transaction_id: line.provisioningTransactionId,
               idempotency_key: `${key}:${index}`,
             },
@@ -265,6 +267,12 @@ export class TicketInventoryService {
           if (tracked && line.serial) {
             await this.stock.markConsumed(tx, line.serial, created.id);
           }
+        }
+        if (customerId) {
+          await tx.ticketInventoryConsumption.updateMany({
+            where: { crm_ticket_id: crmTicketId, customer_id: null },
+            data: { customer_id: customerId },
+          });
         }
       });
     } catch (error) {

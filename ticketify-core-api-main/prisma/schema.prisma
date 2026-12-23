@@ -588,6 +588,8 @@ model TicketInventoryConsumption {
   service_type                String?
   area                        String?
   customer_name               String?
+  /// CRM customer code, or the Ooredoo account number. Stored at post time so the report does not call CRM or FMS.
+  customer_id                 String?
   provisioning_transaction_id String?
   status                      InventoryConsumptionStatus @default(POSTED)
   /// Drawn from the technician's issued stock; older lines predate issuing and are not.

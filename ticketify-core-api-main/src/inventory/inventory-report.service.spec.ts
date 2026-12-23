@@ -16,6 +16,7 @@ function line(overrides: Record<string, unknown> = {}) {
     service_type: "MediaNet Male'",
     area: 'MALE',
     customer_name: 'Customer',
+    customer_id: 'ACC-9001',
     remarks: null,
     status: 'POSTED',
     stock_tracked: true,
@@ -39,57 +40,39 @@ function setup(lines: unknown[]) {
       findMany: jest.fn().mockResolvedValue([]),
     },
   };
-  const crm = {
-    getServiceRequest: jest.fn(),
-    request: jest.fn(),
-  };
-  const fms = {
-    getTicket: jest.fn(),
-  };
-  const service = new InventoryReportService(
-    prisma as never,
-    crm as never,
-    fms as never,
-  );
-  return { service, crm, fms };
+  const service = new InventoryReportService(prisma as never);
+  return { service, prisma };
 }
 
 describe('InventoryReportService', () => {
-  it('shows the FMS ticket id and Ooredoo account number', async () => {
-    const { service, fms, crm } = setup([line()]);
-    fms.getTicket.mockResolvedValue({ account_number: 'ACC-9001' });
+  it('shows the FMS ticket id and the stored Ooredoo account number', async () => {
+    const { service, prisma } = setup([line()]);
 
     const [row] = await service.list({});
 
     expect(row.sr_number).toBe('176863');
     expect(row.customer_id).toBe('ACC-9001');
-    expect(fms.getTicket).toHaveBeenCalledWith('176863');
-    expect(crm.getServiceRequest).not.toHaveBeenCalled();
+    expect(prisma.ticketInventoryConsumption.findMany).toHaveBeenCalled();
   });
 
-  it('keeps the Medianet SR and uses the CRM customer code', async () => {
-    const { service, crm, fms } = setup([
+  it('keeps the Medianet SR and the stored CRM customer code', async () => {
+    const { service } = setup([
       line({
         crm_ticket_id: 'f0f94591-638e-4ec7-8bb0-8b10a03a5a98',
         sr_number: 'S42598',
         department: "Male' Access Network",
+        customer_id: '7467003216078424',
       }),
     ]);
-    crm.getServiceRequest.mockResolvedValue({
-      ok: true,
-      data: { contact: { id: 'contact-1', code: '7467003216078424' } },
-    });
 
     const [row] = await service.list({});
 
     expect(row.sr_number).toBe('S42598');
     expect(row.customer_id).toBe('7467003216078424');
-    expect(fms.getTicket).not.toHaveBeenCalled();
   });
 
   it('exports Customer ID next to the SR', async () => {
-    const { service, fms } = setup([line()]);
-    fms.getTicket.mockResolvedValue({ account_number: 'ACC-9001' });
+    const { service } = setup([line()]);
     const rows = await service.list({});
     const csv = service.toCsv(rows);
 

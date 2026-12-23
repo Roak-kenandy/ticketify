@@ -47,6 +47,7 @@ type CrmServiceRequest = {
   address?: CrmAddress | null;
   contact?: {
     id?: string;
+    code?: string | number;
     name?: string;
     phone?: { number?: string };
     person_name?: { full_name?: string };
@@ -192,6 +193,90 @@ export class TicketSnapshotService {
       ont_serial: detail.serial_number,
       source: 'OOREDOO',
     };
+  }
+
+  /** CRM customer code, or the Ooredoo account number already on the snapshot. */
+  async customerId(snapshot: TicketSnapshot): Promise<string | null> {
+    if (snapshot.source === 'OOREDOO' || isFmsTicketId(snapshot.crm_ticket_id)) {
+      return snapshot.contact_id?.trim() || null;
+    }
+    const fromContact = await this.medianetCustomerCode(snapshot);
+    return fromContact || null;
+  }
+
+  /** Looks up the customer id for a stored ticket, including tickets no longer on the FMS list. */
+  async customerIdForTicket(crmTicketId: string): Promise<string | null> {
+    try {
+      const snapshot = await this.get(crmTicketId);
+      return this.customerId(snapshot);
+    } catch {
+      return null;
+    }
+  }
+
+  private async medianetCustomerCode(
+    snapshot: TicketSnapshot,
+  ): Promise<string> {
+    try {
+      const result = await this.crm.getServiceRequest(
+        encodeURIComponent(snapshot.crm_ticket_id),
+      );
+      if (result.ok && result.data && typeof result.data === 'object') {
+        const data = this.serviceRequestBody(result.data);
+        const fromSr = this.contactCode(data.contact);
+        if (fromSr) return fromSr;
+        const nestedId =
+          data.contact && typeof data.contact === 'object'
+            ? (data.contact as { id?: unknown }).id
+            : null;
+        if (typeof nestedId === 'string' && nestedId.trim()) {
+          const fromNested = await this.fetchContactCode(nestedId);
+          if (fromNested) return fromNested;
+        }
+      }
+    } catch {
+      // Fall through to the contact id already on the snapshot.
+    }
+    return snapshot.contact_id
+      ? this.fetchContactCode(snapshot.contact_id)
+      : '';
+  }
+
+  private contactCode(contact: unknown): string {
+    if (!contact || typeof contact !== 'object') return '';
+    const code = (contact as { code?: unknown }).code;
+    if (typeof code === 'string') return code.trim();
+    if (typeof code === 'number' && Number.isFinite(code)) return String(code);
+    return '';
+  }
+
+  private async fetchContactCode(contactId: string): Promise<string> {
+    try {
+      const result = await this.crm.request(
+        'GET',
+        `/contacts/${encodeURIComponent(contactId)}`,
+      );
+      if (!result.ok || !result.data || typeof result.data !== 'object') {
+        return '';
+      }
+      const body = result.data as Record<string, unknown>;
+      const nested =
+        body.data && typeof body.data === 'object'
+          ? (body.data as Record<string, unknown>)
+          : body;
+      return this.contactCode(nested);
+    } catch {
+      return '';
+    }
+  }
+
+  private serviceRequestBody(data: object): Record<string, unknown> {
+    const body = data as Record<string, unknown>;
+    const nested = body.data ?? body.service_request ?? body.content;
+    if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+      return nested as Record<string, unknown>;
+    }
+    return body;
   }
 
   /** CRM device custom field whose key is "code". Medianet contacts only. */
