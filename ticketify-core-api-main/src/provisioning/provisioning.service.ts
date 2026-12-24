@@ -41,6 +41,7 @@ import { undoublePersonName } from 'src/infrastructure/ooredoo-fms/person-name';
 import { OoredooFmsClient } from 'src/infrastructure/ooredoo-fms/ooredoo-fms.client';
 import { isFmsTicketId } from 'src/infrastructure/ooredoo-fms/ooredoo-fms.types';
 import { TechnicianStockService } from 'src/inventory/technician-stock.service';
+import { suggestedTerminalNodeName } from './terminal-node-name';
 import {
   LocationDto,
   RetryProvisioningDto,
@@ -238,6 +239,7 @@ export class ProvisioningService implements OnModuleInit {
       crm_ticket_id: crmTicketId,
       sr_number: snapshot.sr_number,
       customer_name: snapshot.customer_name,
+      source: snapshot.source ?? (isFmsTicketId(crmTicketId) ? 'OOREDOO' : 'MEDIANET'),
       client_identifier: this.clientIdentifier(snapshot),
       crm_identity: crmIdentity,
       service_type: snapshot.service_type,
@@ -266,7 +268,14 @@ export class ProvisioningService implements OnModuleInit {
         pppoe_from_fms: pppoe.fromFms,
         service_area: this.matchArea(options.service_areas, snapshot.area),
         terminal_node: {
-          name: snapshot.customer_name ?? '',
+          name: suggestedTerminalNodeName({
+            source:
+              snapshot.source ??
+              (isFmsTicketId(crmTicketId) ? 'OOREDOO' : 'MEDIANET'),
+            customerName: snapshot.customer_name,
+            accountNumber: snapshot.contact_id,
+            deviceCodes,
+          }),
           number: this.terminalNumber(snapshot.customer_phone),
           phone: snapshot.customer_phone?.trim() || null,
           city_id:

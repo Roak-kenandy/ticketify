@@ -299,12 +299,12 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { type: "p", text: "INCA is the network system. mPro does not change a customer's service by itself. You start that from INCA on the ticket assigned to you, while the ticket is in progress. The sheet only lists actions this ticket allows. Recommended for this ticket is the one that matches the job. Use that one." },
       { type: "h", text: "The actions" },
       { type: "list", items: [
-        "New connection registers the ONT, creates the terminal node, attaches it, sets the package, and reads the optical level.",
+        "New connection registers the ONT, creates the terminal node, attaches it, sets the package, and reads the optical level. The terminal node name is the Medianet device code, or the Ooredoo account number.",
         "ONT replacement swaps a faulty ONT and keeps the customer's existing service.",
         "Relocation moves the terminal node to the new address and keeps the package and PPPoE. Detect at the destination decides whether the same ONT stays or a new one is added on the new OLT.",
         "Signal check only reads the optical level. It does not register, replace, or move a service. Use it on the ticket when you need a before-and-after reading. Use the Signal check page when you only need a level and you are not changing the service.",
         "Re-provision searches the ONT already on the customer and shows the terminal node, package, and PPPoE. Start re-registers that device in INCA, waits until Todo is clear, then shows the optical level. It does not install a new ONT. Off a ticket, open Service Tools in the field menu and choose Re-provision.",
-        "HM Phase 2 is on Medianet and Ooredoo tickets. Register the ONT on OLT-HM-PHS2, choose the device type, and add the terminal node. The identity and number are the device code. It does not set a package, PPPoE, or wait for optical info.",
+        "HM Phase 2 is on Medianet and Ooredoo tickets. Register the ONT on OLT-HM-PHS2, choose the device type, and add the terminal node. The identity and number are the device code. The terminal node name is the Medianet device code, or the Ooredoo account number. It does not set a package, PPPoE, or wait for optical info.",
       ] },
       { type: "h", text: "What you do" },
       { type: "steps", items: [

@@ -209,6 +209,7 @@ export type ProvisioningContext = {
   crm_ticket_id: string;
   sr_number: string | null;
   customer_name: string | null;
+  source?: "MEDIANET" | "OOREDOO";
   client_identifier: string;
   /** ID card number already on the CRM contact; locks the Terminal Node identity. */
   crm_identity?: string | null;
