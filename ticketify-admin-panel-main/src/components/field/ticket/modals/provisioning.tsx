@@ -116,12 +116,6 @@ function terminalNodeNameHint(ctx: ProvisioningContext) {
   return isOoredooTicket(ctx) ? "Ooredoo account number" : "Medianet device code";
 }
 
-function hmPhase2CodePatch(ctx: ProvisioningContext, code: string): Partial<Form> {
-  return isOoredooTicket(ctx)
-    ? { tnNumber: code, tnIdentity: code }
-    : { tnNumber: code, tnIdentity: code, tnName: code };
-}
-
 const POLL_MS = 2000;
 const PIPELINE: ProvisioningStatus[] = ["VALIDATING", "REGISTERING_ONT", "APPLYING_CONFIG", "WAITING_TODO", "VERIFYING"];
 const STAGE_LABELS: Record<string, string> = {
@@ -254,7 +248,10 @@ export default function ProvisioningModal({
       pppoePassword: ctx.suggested.pppoe_password ?? "",
       pppoeConfirmed: false,
       deviceType: ctx.options.device_types.length === 1 ? ctx.options.device_types[0].code : null,
-      tnName: ctx.suggested.terminal_node?.name ?? ctx.customer_name ?? "",
+      tnName:
+        next === "HM_PHASE_2"
+          ? `${ctx.suggested.terminal_node?.name ?? ctx.customer_name ?? ""} HM 2`.trim()
+          : (ctx.suggested.terminal_node?.name ?? ctx.customer_name ?? ""),
       tnClientName: ctx.customer_name ?? "",
       tnIdentity: next === "HM_PHASE_2" ? (ctx.suggested.device_codes?.[0] ?? "") : (crmIdentity(ctx) ?? ""),
       tnPhone: ctx.suggested.terminal_node?.phone ?? "",
@@ -1463,7 +1460,7 @@ function HmPhase2Section({
             options={codes.map((code) => ({ value: code, label: code }))}
             value={form.tnNumber || null}
             error={!!errors.tnNumber}
-            onChange={(code) => onChange(hmPhase2CodePatch(ctx, code ?? ""))}
+            onChange={(code) => onChange({ tnNumber: code ?? "", tnIdentity: code ?? "" })}
           />
         ) : (
           <input
@@ -1471,7 +1468,7 @@ function HmPhase2Section({
             value={form.tnNumber}
             onChange={(event) => {
               const code = event.target.value.replace(/\D/g, "");
-              onChange(hmPhase2CodePatch(ctx, code));
+              onChange({ tnNumber: code, tnIdentity: code });
             }}
             inputMode="numeric"
             maxLength={15}
